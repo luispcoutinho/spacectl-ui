@@ -1,6 +1,6 @@
 # Spacelift Stacks
 
-An unofficial native macOS SwiftUI app for browsing and inspecting Spacelift stacks. It is **read-only by default**, with optional run actions you can turn on in Settings. It shells out to [`spacectl`](https://github.com/spacelift-io/spacectl), so it uses your existing `spacectl` login, stores no credentials of its own, and shows only what your account can see. Secret values are never exposed.
+An unofficial native macOS SwiftUI app for browsing and inspecting Spacelift stacks. It is **read-only by default**, with optional run actions you can turn on in Settings. It shells out to [`spacectl`](https://github.com/spacelift-io/spacectl), so it uses your `spacectl` profile (with built-in browser login from Settings or the toolbar), stores no credentials of its own, and shows only what your account can see. Secret values are never exposed.
 
 The full [user manual](MANUAL.md) describes every feature, edge case, and condition in detail.
 
@@ -10,7 +10,7 @@ The full [user manual](MANUAL.md) describes every feature, edge case, and condit
 
 ### Finding and organizing stacks
 
-- **Collapsible vertical sidebar**: switch between **Search**, **Favorites**, **Recent**, and **Trigger** (when actions are enabled) from the vertical icon rail on the far left, which opens a resizable middle list pane; click the active icon again, click the lower-left collapse button, or press `⌃⌘S` to collapse back to icons only. The lower-left rail also houses the `⌘` command palette button, an **Update available** notification badge (shown when a newer GitHub Release exists), and **Settings**.
+- **Collapsible vertical sidebar**: switch between **Search**, **Favorites**, **Recent**, and **Trigger** (when actions are enabled) from the vertical icon rail on the far left, which opens a resizable middle list pane; click the active icon again, click the lower-left collapse button, or press `⌃⌘S` to collapse back to icons only. The lower-left rail also houses the `⌘` command palette button, an **Update available** notification badge (shown when a newer GitHub Release exists), and **Settings** (`⌘,`, rendered as an in-window modal overlay).
 - **Search**: debounced server-side stack search (`2+` characters, up to `200` results) showing a colored state dot, stack ID, live state, tracked commit author, and favorite indicator (`★`).
 - **Favorites**: dedicated alphabetical list of your starred stacks. Star or unstar the open stack in its header (`★`) or right-click any stack in **Search**, **Favorites**, or **Recent**.
 - **Recent**: keeps the last `30` stacks you opened with relative timestamps ("just now", "2 hours ago"). Remove individual entries from the right-click menu or use **Clear history** in the sidebar footer.
@@ -22,11 +22,13 @@ Press `⌘K` (or click the `⌘` button at the bottom of the left icon rail) to 
 
 ![Command palette with collapsed sidebar icon rail](docs/screenshots/command-palette.png)
 
-### Default worker pool toolbar
+### Default worker pool & authentication toolbar
 
 - The top-right window toolbar shows the health and capacity of your default worker pool (`busy/registered` workers and queued runs, with a green/orange/red status dot).
 - Automatically picks a private pool matching `default`, falls back to your largest private pool, or queries the **Public** worker pool when no private pools exist.
 - Refreshes automatically every 60 seconds, when clicked, or on `⌘R`. Hover for full pool details and last-updated time, or click the external-link button (`↗`) to open `<endpoint>/worker-pools` in your browser.
+- **One-click re-authentication**: when your `spacectl` session is missing or expired, an **Auth failed · Log in** button appears in the top-right toolbar (and disappears once authenticated). Clicking it runs `spacectl profile login <alias> --endpoint <url> --method browser` against your configured Spacelift URL (or opens the **Settings** overlay if no URL has been configured yet).
+- **Settings overlay (`⌘,`)**: verifies whether `spacectl` is installed on the machine (showing its version and path, with a **Check Again** button), lets you configure your **Spacelift URL** and trigger browser authentication, toggles **Enable actions**, and checks for app updates.
 
 ### Stack tabs
 
@@ -69,22 +71,22 @@ Turn on **Settings (`⌘,`) > Enable actions** to unlock write operations. Actio
 | `⌘R` | Refresh the open stack and default worker pool status |
 | `⌘I` | Toggle the selected run's details popover (Run history) |
 | `⌘F` | Find in Logs / Live logs |
-| `⌘,` | Open Settings |
+| `⌘,` | Open or close the Settings overlay |
 | `↑` `↓` `↵` | Navigate and select in the command palette |
-| `Esc` | Dismiss palette, sheet, popover, or dialog; otherwise close the open stack |
+| `Esc` | Dismiss palette, Settings overlay, sheet, popover, or dialog; otherwise close the open stack |
 
 ## Requirements
 
 - macOS 14 (Sonoma) or newer, Apple Silicon or Intel
-- [`spacectl`](https://github.com/spacelift-io/spacectl) installed and authenticated
+- [`spacectl`](https://github.com/spacelift-io/spacectl) installed
 
 ```bash
 brew install spacelift-io/spacelift/spacectl
-spacectl profile login <your-spacelift-subdomain>
-spacectl stack list --limit 1     # should print a stack, not an auth error
 ```
 
-Because macOS GUI apps do not inherit your shell `PATH`, the app looks for `spacectl` in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, and `~/go/bin`.
+You can sign in directly from the app (**Settings (`⌘,`) > Authentication**, or the top-right **Auth failed · Log in** toolbar button) after entering your Spacelift URL (`https://<your-org>.app.spacelift.io`), or from a terminal with `spacectl profile login <your-spacelift-subdomain>`.
+
+Because macOS GUI apps do not inherit your shell `PATH`, the app checks `PATH` (when launched from a terminal) as well as `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, and `~/go/bin`.
 
 ## Install
 
@@ -100,7 +102,7 @@ Because macOS GUI apps do not inherit your shell `PATH`, the app looks for `spac
 
 ## Stored data
 
-The app stores only favorite stack IDs, recent stack IDs with open timestamps, sidebar layout preferences, and the **Enable actions** toggle in macOS preferences (`io.github.luispcoutinho.spacectl-ui`). No credentials or stack states are persisted locally. To reset everything:
+The app stores only favorite stack IDs, recent stack IDs with open timestamps, sidebar layout preferences, your Spacelift domain URL (`spaceliftURL`), and the **Enable actions** toggle in macOS preferences (`io.github.luispcoutinho.spacectl-ui`). No credentials or stack states are persisted by the app (`spacectl` manages its own profile tokens). To reset everything:
 
 ```bash
 defaults delete io.github.luispcoutinho.spacectl-ui

@@ -14,6 +14,7 @@ struct PaletteItem: Identifiable {
 
 extension StacksViewModel {
     func openPalette() {
+        if settingsOpen { closeSettings() }
         paletteQuery = ""; paletteIndex = 0; paletteStacks = []
         paletteOpen = true
     }

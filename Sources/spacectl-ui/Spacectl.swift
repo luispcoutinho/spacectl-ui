@@ -7,18 +7,30 @@ enum SpacectlError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notFound:
-            return "spacectl was not found. Install it (brew install spacelift-io/spacelift/spacectl) and run `spacectl profile login`."
+            return "spacectl was not found. Install it (brew install spacelift-io/spacelift/spacectl) and authenticate in Settings (⌘,)."
         case .failed(let status, let stderr):
-            let msg = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let msg = Spacectl.cleanErrorMessage(stderr)
             return msg.isEmpty ? "spacectl exited with status \(status)" : msg
         }
     }
 }
 
+struct SpacectlCLIInfo: Equatable {
+    let path: String
+    let version: String
+}
+
+struct SpacectlProfile: Decodable, Equatable {
+    var current: Bool?
+    var alias: String?
+    var endpoint: String?
+    var type: String?
+}
+
 /// Thin wrapper that shells out to spacectl. All data access goes through here so it can be
 /// swapped for direct GraphQL calls later.
 enum Spacectl {
-    // GUI apps do not inherit the shell PATH, so probe the usual install locations.
+    // GUI apps do not inherit the shell PATH, so probe PATH (when launched from a terminal) plus standard locations.
     private static let candidates = [
         "/opt/homebrew/bin/spacectl",
         "/usr/local/bin/spacectl",
@@ -27,7 +39,55 @@ enum Spacectl {
     ]
 
     static func locate() -> String? {
-        candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+        var paths: [String] = []
+        if let envPath = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in envPath.split(separator: ":").map(String.init) where !dir.isEmpty {
+                paths.append((dir as NSString).appendingPathComponent("spacectl"))
+            }
+        }
+        paths.append(contentsOf: candidates)
+        var seen = Set<String>()
+        for path in paths where seen.insert(path).inserted {
+            if FileManager.default.isExecutableFile(atPath: path) {
+                return path
+            }
+        }
+        return nil
+    }
+
+    static func detectCLI() async -> SpacectlCLIInfo? {
+        guard let path = locate() else { return nil }
+        let version: String
+        if let (out, err) = try? await execute(["version"]) {
+            let combined = String(decoding: out, as: UTF8.self) + "\n" + String(decoding: err, as: UTF8.self)
+            version = parseVersion(from: combined) ?? "installed"
+        } else {
+            version = "installed"
+        }
+        return SpacectlCLIInfo(path: path, version: version)
+    }
+
+    private static func parseVersion(from output: String) -> String? {
+        for line in output.components(separatedBy: .newlines) {
+            let lower = line.lowercased()
+            if let range = lower.range(of: "spacectl version") {
+                let rest = line[range.upperBound...]
+                    .trimmingCharacters(in: CharacterSet(charactersIn: ": \t"))
+                if let token = rest.split(whereSeparator: { $0 == "," || $0.isWhitespace }).first, !token.isEmpty {
+                    return String(token)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Strips spacectl's generic instance-type warning when a real error message follows it.
+    static func cleanErrorMessage(_ raw: String) -> String {
+        let lines = raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let filtered = lines.filter { !$0.contains("Warning: Unable to determine Spacelift instance type") }
+        return (filtered.isEmpty ? lines : filtered).joined(separator: "\n")
     }
 
     static func run(_ arguments: [String]) async throws -> Data { try await execute(arguments).out }
@@ -42,6 +102,7 @@ enum Spacectl {
             var env = ProcessInfo.processInfo.environment
             env["NO_COLOR"] = "1"
             process.environment = env
+            process.standardInput = FileHandle.nullDevice
 
             let out = Pipe(), err = Pipe()
             process.standardOutput = out
@@ -71,12 +132,152 @@ enum Spacectl {
         try JSONDecoder().decode([T]?.self, from: data) ?? []
     }
 
-    // MARK: Queries
+    // MARK: Profiles & authentication
 
-    private struct ProfileEntry: Decodable {
-        var current: Bool?
-        var endpoint: String?
+    enum SessionCheckResult {
+        case authenticated
+        case unauthenticated(String)
+        case indeterminate
     }
+
+    static func profiles() async -> [SpacectlProfile] {
+        guard let data = try? await run(["profile", "list", "-o", "json"]),
+              let list = try? decodeList(SpacectlProfile.self, from: data) else { return [] }
+        return list.map { p in
+            var copy = p
+            if let ep = copy.endpoint { copy.endpoint = trimSlash(ep) }
+            return copy
+        }
+    }
+
+    static func currentProfile() async -> SpacectlProfile? {
+        await profiles().first(where: { $0.current == true })
+    }
+
+    /// Base URL of the active Spacelift account (from `SPACELIFT_API_KEY_ENDPOINT` or the current `spacectl` profile).
+    static func currentEndpoint() async -> String? {
+        if let env = ProcessInfo.processInfo.environment["SPACELIFT_API_KEY_ENDPOINT"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !env.isEmpty {
+            return trimSlash(env)
+        }
+        guard let endpoint = await currentProfile()?.endpoint, !endpoint.isEmpty else { return nil }
+        return trimSlash(endpoint)
+    }
+
+    /// Normalizes a user-entered domain or URL into a clean `https://...` Spacelift origin.
+    static func normalizeEndpoint(_ raw: String) -> String? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasSuffix("/") { s.removeLast() }
+        guard !s.isEmpty, !s.contains(where: \.isWhitespace) else { return nil }
+        if !s.contains("://") { s = "https://" + s }
+        guard var components = URLComponents(string: s),
+              let scheme = components.scheme?.lowercased(),
+              (scheme == "https" || scheme == "http"),
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              (host.contains(".") || host == "localhost") else { return nil }
+        components.scheme = scheme
+        components.host = host
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        return components.url.map { trimSlash($0.absoluteString) }
+    }
+
+    /// Reuses an existing profile alias for that endpoint when available, otherwise derives it from the first DNS label.
+    static func deriveAlias(for endpoint: String, profiles: [SpacectlProfile] = []) -> String {
+        let target = trimSlash(endpoint).lowercased()
+        if let existing = profiles.first(where: {
+            guard let ep = $0.endpoint else { return false }
+            return trimSlash(ep).lowercased() == target
+        })?.alias?.trimmingCharacters(in: .whitespacesAndNewlines), !existing.isEmpty {
+            return existing
+        }
+        if let host = URL(string: endpoint)?.host?.lowercased(),
+           let firstLabel = host.split(separator: ".").first {
+            let cleaned = String(firstLabel.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+            if !cleaned.isEmpty { return cleaned }
+        }
+        return "default"
+    }
+
+    /// Authenticates via `spacectl profile login <alias> --endpoint <endpoint> --method browser`, terminating the CLI on cancel.
+    static func loginWithBrowser(alias: String, endpoint: String) async throws {
+        guard let path = locate() else { throw SpacectlError.notFound }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["profile", "login", alias, "--endpoint", endpoint, "--method", "browser"]
+        var env = ProcessInfo.processInfo.environment
+        env["NO_COLOR"] = "1"
+        process.environment = env
+        process.standardInput = FileHandle.nullDevice
+
+        let out = Pipe(), err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+
+        try await withTaskCancellationHandler {
+            try await Task.detached(priority: .userInitiated) {
+                let errTask = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }
+                _ = out.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                let errData = await errTask.value
+                try Task.checkCancellation()
+                guard process.terminationStatus == 0 else {
+                    throw SpacectlError.failed(status: process.terminationStatus,
+                                               stderr: String(decoding: errData, as: UTF8.self))
+                }
+            }.value
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+    }
+
+    static func isNetworkError(_ raw: String) -> Bool {
+        let msg = cleanErrorMessage(raw).lowercased()
+        let markers = [
+            "no such host",
+            "dial tcp",
+            "connection refused",
+            "network is unreachable",
+            "i/o timeout",
+            "tls handshake timeout",
+            "context deadline exceeded",
+            "server misbehaving",
+            "temporary failure in name resolution",
+            "connection reset by peer",
+        ]
+        return markers.contains { msg.contains($0) }
+    }
+
+    static func isMissingSessionError(_ raw: String) -> Bool {
+        let msg = cleanErrorMessage(raw).lowercased()
+        let markers = [
+            "could not build the session",
+            "no current profile is set",
+            "please login first",
+        ]
+        return markers.contains { msg.contains($0) }
+    }
+
+    /// Verifies session validity via `spacectl whoami` so permission errors on a single resource are not misread as expired auth.
+    static func verifySession() async -> SessionCheckResult {
+        do {
+            _ = try await execute(["whoami"])
+            return .authenticated
+        } catch SpacectlError.notFound {
+            return .indeterminate
+        } catch let SpacectlError.failed(_, stderr) {
+            if isNetworkError(stderr) { return .indeterminate }
+            let msg = cleanErrorMessage(stderr)
+            return .unauthenticated(msg.isEmpty ? "Session expired or unauthorized." : msg)
+        } catch {
+            return .indeterminate
+        }
+    }
+
+    // MARK: Queries
 
     private struct WorkerPoolEntry: Decodable {
         var id: String
@@ -94,19 +295,6 @@ enum Spacectl {
             var pendingRuns: Int?
         }
         var data: DataBody?
-    }
-
-    /// Base URL of the active Spacelift account (from `SPACELIFT_API_KEY_ENDPOINT` or the current `spacectl` profile).
-    static func currentEndpoint() async -> String? {
-        if let env = ProcessInfo.processInfo.environment["SPACELIFT_API_KEY_ENDPOINT"]?
-            .trimmingCharacters(in: .whitespacesAndNewlines), !env.isEmpty {
-            return trimSlash(env)
-        }
-        guard let data = try? await run(["profile", "list", "-o", "json"]),
-              let profiles = try? decodeList(ProfileEntry.self, from: data),
-              let endpoint = profiles.first(where: { $0.current == true })?.endpoint,
-              !endpoint.isEmpty else { return nil }
-        return trimSlash(endpoint)
     }
 
     /// Status of the account's default worker pool (`workerpool list`), or the public pool when no private pools exist.
