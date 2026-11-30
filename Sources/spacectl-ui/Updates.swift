@@ -7,7 +7,7 @@ struct ReleaseUpdate: Equatable {
 }
 
 enum AppReleases {
-    static let fallbackVersion = "0.4.7"
+    static let fallbackVersion = "0.4.8"
     static let releasesPageURL = URL(string: "https://github.com/luispcoutinho/spacectl-ui/releases")!
     private static let latestAPIURL = URL(string: "https://api.github.com/repos/luispcoutinho/spacectl-ui/releases/latest")!
 

@@ -9,6 +9,10 @@ struct SpacectlUIApp: App {
             ContentView(model: model)
         }
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { model.toggleSettings() }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
             CommandGroup(after: .sidebar) {
                 Button(model.sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar") {
                     withAnimation(.easeOut(duration: 0.14)) { model.toggleSidebar() }
@@ -20,7 +24,5 @@ struct SpacectlUIApp: App {
                     .keyboardShortcut("k", modifiers: .command)
             }
         }
-
-        Settings { SettingsView(model: model) }
     }
 }

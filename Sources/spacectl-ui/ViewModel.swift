@@ -108,6 +108,28 @@ final class StacksViewModel {
     var paletteSearching = false
     var paletteTask: Task<Void, Never>?
 
+    // Settings overlay, CLI verification & browser authentication (behaviour lives in Auth.swift)
+    var settingsOpen = false
+    var spaceliftURL = UserDefaults.standard.string(forKey: "spaceliftURL") ?? "" {
+        didSet {
+            UserDefaults.standard.set(spaceliftURL, forKey: "spaceliftURL")
+            loginSucceeded = false
+            loginError = nil
+        }
+    }
+    var spacectlInfo: SpacectlCLIInfo? = Spacectl.locate().map { SpacectlCLIInfo(path: $0, version: "") }
+    var checkingSpacectl = false
+    var knownProfiles: [SpacectlProfile] = []
+    var activeProfile: SpacectlProfile?
+    var isUnauthenticated = false
+    var authError: String?
+    var authenticating = false
+    var loginError: String?
+    var loginSucceeded = false
+    @ObservationIgnored var authTask: Task<Void, Never>?
+    @ObservationIgnored var authCheckTask: Task<Void, Never>?
+    @ObservationIgnored var cliCheckTask: Task<Void, Never>?
+
     // Release update check (behaviour lives in Updates.swift)
     var availableUpdate: ReleaseUpdate?
     var checkingForUpdates = false
@@ -121,13 +143,13 @@ final class StacksViewModel {
     private var searchTask: Task<Void, Never>?
     private var tasks: [Task<Void, Never>] = []
 
-    var spacectlMissing: Bool { Spacectl.locate() == nil }
+    var spacectlMissing: Bool { spacectlInfo == nil }
     /// The newest tracked run (what was actually deployed); proposed and drift runs never take its place.
     var latestRun: Run? { runs.value?.first { $0.kind == .tracked } ?? runs.value?.first }
     var effectiveRunID: String? { logRunID ?? latestRun?.id }
 
     init() {
-        Task { endpoint = await Spacectl.currentEndpoint() }
+        verifySpacectl()
         refreshWorkerPool()
         startWorkerPoolLoop()
         checkForUpdates()
@@ -152,10 +174,12 @@ final class StacksViewModel {
             do {
                 let result = try await Spacectl.searchStacks(q)
                 if Task.isCancelled { return }
+                markAuthenticated()
                 stacks = result; searchError = nil
             } catch {
                 if Task.isCancelled { return }
                 stacks = []; searchError = error.localizedDescription
+                inspectErrorForAuth(error)
             }
         }
     }
@@ -220,10 +244,12 @@ final class StacksViewModel {
             do {
                 let rows = try await Spacectl.changes(stackID: id, runID: runID)
                 if Task.isCancelled || selectedID != id { return }
+                markAuthenticated()
                 changes[runID] = .loaded(rows)
             } catch {
                 if Task.isCancelled || selectedID != id { return }
                 changes[runID] = .failed(error.localizedDescription)
+                inspectErrorForAuth(error)
             }
         }
         tasks.append(task)
@@ -248,10 +274,12 @@ final class StacksViewModel {
             do {
                 let value = try await work()
                 if Task.isCancelled || selectedID != id { return }
+                markAuthenticated()
                 self[keyPath: path] = .loaded(value)
             } catch {
                 if Task.isCancelled || selectedID != id { return }
                 self[keyPath: path] = .failed(error.localizedDescription)
+                inspectErrorForAuth(error)
             }
         }
         tasks.append(task)
@@ -285,19 +313,21 @@ final class StacksViewModel {
             do {
                 let status = try await Spacectl.defaultWorkerPoolStatus()
                 if Task.isCancelled { return }
+                markAuthenticated()
                 workerPool = .loaded(status)
             } catch {
                 if Task.isCancelled { return }
                 workerPool = .failed(error.localizedDescription)
+                inspectErrorForAuth(error)
             }
         }
     }
 
     func openWorkerPoolsPage() {
         Task {
-            if endpoint == nil { endpoint = await Spacectl.currentEndpoint() }
+            if endpoint == nil { endpoint = await Spacectl.currentEndpoint() ?? normalizedSpaceliftURL }
             guard let endpoint, let url = URL(string: "\(endpoint)/worker-pools") else {
-                actionError = "Could not determine the active Spacelift endpoint. Check `spacectl profile list`."
+                actionError = "Could not determine the active Spacelift endpoint. Set your Spacelift URL in Settings (⌘,)."
                 return
             }
             NSWorkspace.shared.open(url)
@@ -306,7 +336,7 @@ final class StacksViewModel {
 
     func copyStackLink(_ stackID: String) {
         Task {
-            if endpoint == nil { endpoint = await Spacectl.currentEndpoint() }
+            if endpoint == nil { endpoint = await Spacectl.currentEndpoint() ?? normalizedSpaceliftURL }
             guard let endpoint else { return }
             copyToPasteboard("\(endpoint)/stack/\(stackID)")
             copiedStackLink = true
@@ -321,7 +351,7 @@ final class StacksViewModel {
     func copyRunLink(_ runID: String?) {
         guard let stackID = selectedID, let runID else { return }
         Task {
-            if endpoint == nil { endpoint = await Spacectl.currentEndpoint() }
+            if endpoint == nil { endpoint = await Spacectl.currentEndpoint() ?? normalizedSpaceliftURL }
             guard let endpoint else { return }
             copyToPasteboard("\(endpoint)/stack/\(stackID)/run/\(runID)")
             copiedRunLink = true

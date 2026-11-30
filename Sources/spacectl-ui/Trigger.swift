@@ -77,6 +77,7 @@ extension StacksViewModel {
                 if selectedID == stackID { refresh(); tab = .history }
             } catch {
                 actionError = error.localizedDescription
+                inspectErrorForAuth(error)
             }
         }
     }

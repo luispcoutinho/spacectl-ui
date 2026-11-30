@@ -124,6 +124,51 @@ struct WorkerPoolStatusButton: View {
     }
 }
 
+/// Top-right toolbar pill shown only when the active Spacelift session is missing or expired; click to log in via browser.
+struct AuthToolbarButton: View {
+    var model: StacksViewModel
+
+    private var helpText: String {
+        if model.authenticating {
+            return "Finish signing in to Spacelift in your browser, or click to cancel."
+        }
+        let reason = model.authError ?? "Not authenticated with Spacelift."
+        if let url = model.normalizedSpaceliftURL {
+            return "Authentication failed (\(url))\n\(reason)\nClick to authenticate in your browser"
+        }
+        return "Authentication failed\n\(reason)\nClick to configure your Spacelift URL in Settings"
+    }
+
+    var body: some View {
+        Button { model.handleToolbarAuthTap() } label: {
+            HStack(spacing: 6) {
+                if model.authenticating {
+                    ProgressView().controlSize(.mini)
+                    Text("Waiting for browser…")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text("·").font(.caption).foregroundStyle(Theme.muted)
+                    Text("Cancel")
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                } else {
+                    Circle().fill(.red).frame(width: 7, height: 7)
+                    Text("Auth failed")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                    Text("·").font(.caption).foregroundStyle(Theme.muted)
+                    Text(model.normalizedSpaceliftURL != nil ? "Log in" : "Set URL")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .fixedSize()
+        }
+        .help(helpText)
+    }
+}
+
 // MARK: - Root
 
 struct ContentView: View {
@@ -155,7 +200,12 @@ struct ContentView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                WorkerPoolStatusButton(model: model)
+                if model.showAuthToolbarButton {
+                    AuthToolbarButton(model: model)
+                }
+                if !model.isUnauthenticated {
+                    WorkerPoolStatusButton(model: model)
+                }
                 Button { model.openWorkerPoolsPage() } label: {
                     Image(systemName: "arrow.up.right.square")
                 }
@@ -175,9 +225,16 @@ struct ContentView: View {
                     CommandPalette(model: model).padding(.top, 90)
                 }
                 .transition(.opacity)
+            } else if model.settingsOpen {
+                ZStack {
+                    Color.black.opacity(0.5).ignoresSafeArea().onTapGesture { model.closeSettings() }
+                    SettingsOverlay(model: model)
+                }
+                .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.12), value: model.paletteOpen)
+        .animation(.easeOut(duration: 0.12), value: model.settingsOpen)
         .sheet(isPresented: Binding(get: { model.triggerSheet }, set: { model.triggerSheet = $0 })) {
             TriggerConfirmSheet(model: model)
         }
@@ -348,11 +405,12 @@ struct StackListView: View {
                 .help("Update available (\(update.tag)) — click to open Releases")
             }
 
-            SettingsLink {
+            Button { model.toggleSettings() } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 15))
+                    .font(.system(size: 15, weight: model.settingsOpen ? .semibold : .regular))
                     .frame(width: 36, height: 34)
-                    .foregroundStyle(Theme.muted)
+                    .background(model.settingsOpen ? Theme.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(model.settingsOpen ? Theme.accent : Theme.muted)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -553,8 +611,16 @@ struct StackListView: View {
 
     @ViewBuilder private var overlayContent: some View {
         if model.spacectlMissing {
-            ContentUnavailableView("spacectl not found", systemImage: "exclamationmark.triangle",
-                                   description: Text(SpacectlError.notFound.localizedDescription))
+            ContentUnavailableView {
+                Label("spacectl not found", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(SpacectlError.notFound.localizedDescription)
+            } actions: {
+                HStack(spacing: 8) {
+                    Button("Check Again") { model.verifySpacectl(manual: true) }
+                    Button("Open Settings") { model.openSettings() }
+                }
+            }
         } else if let error = model.searchError {
             ContentUnavailableView("Search failed", systemImage: "xmark.octagon", description: Text(error))
         } else if model.stacks.isEmpty && !model.isSearching {

@@ -102,8 +102,16 @@ struct TriggerListView: View {
 
     @ViewBuilder private func overlayContent(candidates: [Stack]) -> some View {
         if model.spacectlMissing {
-            ContentUnavailableView("spacectl not found", systemImage: "exclamationmark.triangle",
-                                   description: Text(SpacectlError.notFound.localizedDescription))
+            ContentUnavailableView {
+                Label("spacectl not found", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(SpacectlError.notFound.localizedDescription)
+            } actions: {
+                HStack(spacing: 8) {
+                    Button("Check Again") { model.verifySpacectl(manual: true) }
+                    Button("Open Settings") { model.openSettings() }
+                }
+            }
         } else if let error = model.searchError {
             ContentUnavailableView("Search failed", systemImage: "xmark.octagon", description: Text(error))
         } else if candidates.isEmpty && !model.isSearching {
@@ -261,58 +269,256 @@ struct TriggerConfirmSheet: View {
     }
 }
 
-// MARK: - Settings and empty state
+// MARK: - Settings overlay and empty state
 
-struct SettingsView: View {
+struct SettingsOverlay: View {
     @Bindable var model: StacksViewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Form {
-                Toggle("Enable actions", isOn: $model.actionsEnabled)
-                Text("Off by default, so the app stays read-only. When on, you can Trigger a stack's first run, Retry a failed run, and Trigger several stacks from the Trigger tab. Every action asks for confirmation, and runs started here use your Spacelift permissions.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Divider()
-
-            HStack(spacing: 8) {
-                Text("Version \(AppReleases.currentVersion)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Text("·")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                if model.checkingForUpdates {
-                    ProgressView().controlSize(.mini)
-                    Text("Checking for updates…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if let update = model.availableUpdate {
-                    Button { model.openReleasesPage() } label: {
-                        Label("\(update.tag) available", systemImage: "arrow.up.right.square")
-                            .font(.caption.weight(.medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.teal)
-                } else if model.updateCheckFailed {
-                    Text("Could not check GitHub Releases")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Up to date")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "gearshape")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                Text("Settings")
+                    .font(.headline)
                 Spacer()
-                Button("Check for Updates") { model.checkForUpdates(manual: true) }
-                    .controlSize(.small)
-                    .disabled(model.checkingForUpdates)
+                Text("esc")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Theme.muted)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 5))
+                Button { model.closeSettings() } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 24, height: 24)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close Settings (Esc)")
+            }
+            .padding(.horizontal, 18).padding(.vertical, 13)
+
+            Divider().overlay(Theme.border)
+
+            VStack(alignment: .leading, spacing: 14) {
+                cliSection
+                authSection
+                actionsSection
+            }
+            .padding(18)
+
+            Divider().overlay(Theme.border)
+
+            footer
+                .padding(.horizontal, 18).padding(.vertical, 12)
+        }
+        .frame(width: 540)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.12)))
+        .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
+    }
+
+    private var cliSection: some View {
+        GroupBox("spacectl CLI") {
+            if model.checkingSpacectl && model.spacectlInfo == nil {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini)
+                    Text("Checking spacectl installation…")
+                        .font(.callout).foregroundStyle(Theme.muted)
+                    Spacer()
+                }
+            } else if let info = model.spacectlInfo {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Circle().fill(.green).frame(width: 8, height: 8)
+                        Text("Installed").font(.callout.weight(.medium))
+                        if !info.version.isEmpty {
+                            Text("(\(info.version))")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(Theme.muted)
+                        }
+                        Spacer()
+                        Button("Check Again") { model.verifySpacectl(manual: true) }
+                            .controlSize(.small)
+                            .disabled(model.checkingSpacectl)
+                    }
+                    Text(info.path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(Theme.muted)
+                        .textSelection(.enabled)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Circle().fill(.red).frame(width: 8, height: 8)
+                        Text("spacectl not found")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.red)
+                        Spacer()
+                        Button("Check Again") { model.verifySpacectl(manual: true) }
+                            .controlSize(.small)
+                            .disabled(model.checkingSpacectl)
+                    }
+                    Text("brew install spacelift-io/spacelift/spacectl")
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                    Text("Checked PATH, /opt/homebrew/bin, /usr/local/bin, ~/.local/bin, and ~/go/bin.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                }
             }
         }
-        .padding(20)
-        .frame(width: 460)
-        .preferredColorScheme(.dark)
+    }
+
+    private var authSection: some View {
+        GroupBox("Authentication") {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Spacelift URL")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.muted)
+                    HStack(spacing: 6) {
+                        Image(systemName: "globe").foregroundStyle(Theme.muted)
+                        TextField("https://your-org.app.spacelift.io", text: $model.spaceliftURL)
+                            .textFieldStyle(.plain)
+                            .onSubmit {
+                                if !model.spacectlMissing && model.normalizedSpaceliftURL != nil && !model.authenticating {
+                                    model.authenticateWithBrowser()
+                                }
+                            }
+                        if !model.spaceliftURL.isEmpty {
+                            Button { model.spaceliftURL = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Theme.muted)
+                        }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+                }
+
+                if model.isUnauthenticated {
+                    HStack(spacing: 6) {
+                        Circle().fill(.red).frame(width: 7, height: 7)
+                        Text(model.authError ?? "Not authenticated")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .lineLimit(2)
+                    }
+                } else if let profile = model.activeProfile, let ep = profile.endpoint {
+                    HStack(spacing: 6) {
+                        Circle().fill(.green).frame(width: 7, height: 7)
+                        Text("Active profile: \(profile.alias ?? "-")")
+                            .font(.caption.weight(.medium))
+                        Text("· \(ep)")
+                            .font(.caption)
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Circle().fill(Theme.muted).frame(width: 7, height: 7)
+                        Text("No active profile")
+                            .font(.caption)
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+
+                if let url = model.normalizedSpaceliftURL, let alias = model.derivedProfileAlias {
+                    Text("spacectl profile login \(alias) --endpoint \(url) --method browser")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(Theme.muted)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                if model.authenticating {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Waiting for browser sign-in…")
+                            .font(.caption)
+                            .foregroundStyle(Theme.muted)
+                        Spacer()
+                        Button("Cancel") { model.cancelAuthentication() }
+                            .controlSize(.small)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        if let err = model.loginError {
+                            Label(err, systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .lineLimit(2)
+                        } else if model.loginSucceeded {
+                            Label("Authenticated", systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                        }
+                        Spacer()
+                        Button(model.activeProfile != nil && !model.isUnauthenticated ? "Re-authenticate" : "Log in with Browser") {
+                            model.authenticateWithBrowser()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.spacectlMissing || model.normalizedSpaceliftURL == nil)
+                    }
+                }
+            }
+        }
+    }
+
+    private var actionsSection: some View {
+        GroupBox("Actions") {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Enable actions", isOn: $model.actionsEnabled)
+                Text("Off by default, so the app stays read-only. When on, you can Trigger a stack's first run, Retry a failed run, and Trigger several stacks from the Trigger tab. Every action asks for confirmation, and runs started here use your Spacelift permissions.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Text("Version \(AppReleases.currentVersion)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.muted)
+            Text("·")
+                .font(.caption)
+                .foregroundStyle(Theme.muted)
+            if model.checkingForUpdates {
+                ProgressView().controlSize(.mini)
+                Text("Checking for updates…")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            } else if let update = model.availableUpdate {
+                Button { model.openReleasesPage() } label: {
+                    Label("\(update.tag) available", systemImage: "arrow.up.right.square")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.teal)
+            } else if model.updateCheckFailed {
+                Text("Could not check GitHub Releases")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            } else {
+                Text("Up to date")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Button("Check for Updates") { model.checkForUpdates(manual: true) }
+                .controlSize(.small)
+                .disabled(model.checkingForUpdates)
+        }
     }
 }
 

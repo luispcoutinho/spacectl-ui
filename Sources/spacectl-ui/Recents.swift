@@ -83,7 +83,7 @@ extension StacksViewModel {
     /// Back to the empty state; selecting nothing also cancels loads and stops any log stream.
     /// The Esc shortcut backs off while a text field or the log view has focus, so it never eats Esc meant for them.
     func closeStack(viaEscape: Bool = false) {
-        guard selectedID != nil, !paletteOpen else { return }
+        guard selectedID != nil, !paletteOpen, !settingsOpen else { return }
         if viaEscape, NSApp.keyWindow?.firstResponder is NSText { return }
         selectedID = nil
     }

@@ -2,7 +2,7 @@
 
 This manual describes every feature of the app, how each one behaves, and the conditions under which it is available. For installation and build instructions, see the [README](README.md).
 
-The app is a front end for [`spacectl`](https://github.com/spacelift-io/spacectl). It runs `spacectl` commands as you, so it shows only what your Spacelift account can see, and every action it can take uses your own permissions. It has no login of its own.
+The app is a front end for [`spacectl`](https://github.com/spacelift-io/spacectl). It runs `spacectl` commands as you, so it shows only what your Spacelift account can see, and every action it can take uses your own permissions. It stores no credentials of its own — authentication is handled through `spacectl` (either directly from the app via browser sign-in or in a terminal).
 
 ## Contents
 
@@ -23,8 +23,8 @@ The app is a front end for [`spacectl`](https://github.com/spacelift-io/spacectl
 
 ## Quick start
 
-1. Install `spacectl` and log in: `spacectl profile login <your-spacelift-subdomain>`. Check it works with `spacectl stack list --limit 1`.
-2. Open the app. If macOS blocks a downloaded copy, clear the quarantine flag once (see the README).
+1. Install `spacectl` (`brew install spacelift-io/spacelift/spacectl`) and open the app. If macOS blocks a downloaded copy, clear the quarantine flag once (see the README).
+2. If you are not already logged in to `spacectl`, open **Settings** (**⌘,**) — or click **Auth failed · Log in** in the top-right toolbar — enter your Spacelift URL (`https://<your-org>.app.spacelift.io`), and click **Log in with Browser**.
 3. Type at least 2 characters of a stack name in the search box and click a result.
 4. Use the tabs on the right: **Overview** for settings and the latest deployment, **Run history** for runs and their changes, **Logs** for a run's output.
 5. Press **⌘K** at any time to jump to a recent stack or a tab.
@@ -68,9 +68,10 @@ A stack with the state **None** has never run a tracked run. States are shown ti
 
 ## The window
 
-- **Left pane:** a permanent vertical icon rail on the far left (**Search**, **Favorites**, **Recent**, plus **Trigger** when actions are enabled at the top; and in the lower-left corner, from top to bottom: **⌘** command palette, a separator, an **Update available** icon when a newer GitHub Release exists, **Settings**, a separator, and the **Collapse/Expand sidebar** button) next to a collapsible, resizable middle pane showing the active mode's header, search/list, and footer (item count and **Clear history** in Recent). Click any mode icon to open or switch the middle pane; click the active mode icon again, click the lower-left collapse button, or press **⌃⌘S** to collapse the middle pane so only the icon rail remains.
+- **Left pane:** a permanent vertical icon rail on the far left (**Search**, **Favorites**, **Recent**, plus **Trigger** when actions are enabled at the top; and in the lower-left corner, from top to bottom: **⌘** command palette, a separator, an **Update available** icon when a newer GitHub Release exists, **Settings** (**⌘,**), a separator, and the **Collapse/Expand sidebar** button) next to a collapsible, resizable middle pane showing the active mode's header, search/list, and footer (item count and **Clear history** in Recent). Click any mode icon to open or switch the middle pane; click the active mode icon again, click the lower-left collapse button, or press **⌃⌘S** to collapse the middle pane so only the icon rail remains.
+- **Settings overlay (⌘,):** opens as a modal overlay over the main window (dismiss with **Esc**, **⌘,**, clicking outside, or **×**). Verifies whether `spacectl` is installed (showing its version and path, with **Check Again**), lets you set your **Spacelift URL** and sign in with `spacectl profile login <alias> --endpoint <url> --method browser` (`<alias>` is derived automatically from your URL subdomain or existing profile), toggles **Enable actions**, and checks for app updates.
 - **Right pane:** the open stack: a header, a row of tabs, and the tab's content. With no stack open it shows "Select a stack".
-- **Top-right toolbar:** status of the account's default worker pool (`busy/registered` workers and queued runs, with a green/orange/red health dot; hover for full details, click to refresh) and an external-link button that opens `<endpoint>/worker-pools` in your browser. The app picks the pool whose name contains `default` (case-insensitive), falling back to the largest private pool, or to the public worker pool when no private pools exist.
+- **Top-right toolbar:** status of the account's default worker pool (`busy/registered` workers and queued runs, with a green/orange/red health dot; hover for full details, click to refresh) and an external-link button that opens `<endpoint>/worker-pools` in your browser. The app picks the pool whose name contains `default` (case-insensitive), falling back to the largest private pool, or to the public worker pool when no private pools exist. When your `spacectl` session is missing or expired, an **Auth failed · Log in** button replaces the worker-pool error until you authenticate again; clicking it starts browser login directly (or opens Settings if no Spacelift URL is configured yet), and clicking **Cancel** while waiting stops the login process.
 - The app uses a dark theme. The minimum window size is 1200 by 650.
 
 ## Finding stacks
@@ -124,7 +125,7 @@ Shows the stack ID (selectable, so you can copy it), `repository · branch`, and
 | **Refresh** (⌘R) | Discards the cached data for the open stack and reloads the current tab | Always |
 | **×** | Closes the stack and stops any live log stream | Always |
 
-**Esc** does the same as ×, but only when nothing else needs it: it does nothing while the palette is open, or while a text field or the log view has keyboard focus (so Esc in a text box still means "cancel typing").
+**Esc** does the same as ×, but only when nothing else needs it: it does nothing while the palette or Settings overlay is open, or while a text field or the log view has keyboard focus (so Esc in a text box still means "cancel typing").
 
 ## Tabs
 
@@ -371,8 +372,11 @@ Every Spacelift read is a `spacectl` command; the app never contacts Spacelift d
 
 | What you see | Command | When it runs |
 |---|---|---|
-| Account base URL | `profile list -o json` | Once on launch (or when opening/copying a link) |
-| Default worker pool status | `workerpool list -o json` (or `api` `publicWorkerPool` when no private pools exist) | On launch, every 60 seconds, on click, and on Refresh (⌘R) |
+| CLI installation & version | `version` | On launch, when opening Settings, and on **Check Again** |
+| Active profile & account base URL | `profile list -o json` | On launch, when opening Settings, after login, or when opening/copying a link |
+| Session check on errors | `whoami` | After a `spacectl` failure, to distinguish expired auth from resource permission errors |
+| Browser login | `profile login <alias> --endpoint <url> --method browser` | When clicking **Log in with Browser** in Settings or **Auth failed · Log in** in the toolbar |
+| Default worker pool status | `workerpool list -o json` (or `api` `publicWorkerPool` when no private pools exist) | On launch, every 60 seconds, on click, after login, and on Refresh (⌘R) |
 | Search results | `stack list --search <text> --limit <n>` | After you stop typing (2+ characters) |
 | Header and Overview cards | `stack show` | When a stack opens, and on Refresh |
 | Run history, latest run | `stack run list` (tracked) and `stack run list --preview-runs` (proposed and drift), in parallel | Overview, Run history, Logs and Live logs; and for every tab when actions are enabled |
@@ -403,15 +407,15 @@ Notes:
 | ⌘R | Refresh the open stack and worker pool status |
 | ⌘I | Toggle run details (Run history tab) |
 | ⌘F | Find in logs |
-| ⌘, | Settings |
+| ⌘, | Open or close the Settings overlay |
 | ↑ ↓ ↵ | Move and choose in the palette |
-| Esc | Close the palette, a sheet, a popover or a dialog; with none open, close the stack (see [Stack header](#stack-header)) |
+| Esc | Close the palette, Settings overlay, a sheet, a popover or a dialog; with none open, close the stack (see [Stack header](#stack-header)) |
 
 ## Stored data and reset
 
-The app stores your favorite stacks (IDs), recent stacks (IDs and times), sidebar layout preferences (collapsed state and width), and the "Enable actions" setting in macOS preferences under `io.github.luispcoutinho.spacectl-ui`. It stores no credentials: authentication belongs to `spacectl` and its own configuration. It writes no files of its own.
+The app stores your favorite stacks (IDs), recent stacks (IDs and times), sidebar layout preferences (collapsed state and width), your Spacelift domain URL (`spaceliftURL`), and the "Enable actions" setting in macOS preferences under `io.github.luispcoutinho.spacectl-ui`. It stores no credentials: authentication tokens belong to `spacectl` and its own configuration. It writes no files of its own.
 
-To reset everything (favorites, history, and actions back to off):
+To reset everything (favorites, history, saved URL, and actions back to off):
 
 ```bash
 defaults delete io.github.luispcoutinho.spacectl-ui
@@ -435,8 +439,8 @@ defaults delete io.github.luispcoutinho.spacectl-ui
 
 | Symptom | Cause and fix |
 |---|---|
-| "spacectl not found" | Install `spacectl` and make sure it is in one of the locations in the README. The app does not use your shell's PATH. |
-| Errors mentioning login or authentication | Run `spacectl profile login <subdomain>` in a terminal, then Refresh. |
+| "spacectl not found" | Install `spacectl` (`brew install spacelift-io/spacelift/spacectl`) in one of the locations in the README, then click **Check Again** in Settings (⌘,) or the sidebar. |
+| "Auth failed · Log in" in the top-right bar, or errors mentioning authentication | Click **Auth failed · Log in** in the toolbar (or open Settings with ⌘, and click **Log in with Browser**) to sign in via your browser. |
 | Search shows nothing | Type at least 2 characters. Only the first 200 matches come back; narrow the search. |
 | macOS refuses to open the app | Clear the quarantine flag once (see the README). |
 | No Trigger tab, header button or Retry item | Actions are off. Enable them in Settings (⌘,). |
