@@ -7,7 +7,7 @@ struct ReleaseUpdate: Equatable {
 }
 
 enum AppReleases {
-    static let fallbackVersion = "0.4.8a"
+    static let fallbackVersion = "0.4.9"
     static let releasesPageURL = URL(string: "https://github.com/luispcoutinho/spacectl-ui/releases")!
     private static let latestAPIURL = URL(string: "https://api.github.com/repos/luispcoutinho/spacectl-ui/releases/latest")!
 
@@ -91,7 +91,7 @@ extension StacksViewModel {
     func startUpdateLoop() {
         updateLoopTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(6 * 3600))
+                try? await Task.sleep(for: .seconds(3600))
                 if Task.isCancelled { break }
                 self?.checkForUpdates()
             }
