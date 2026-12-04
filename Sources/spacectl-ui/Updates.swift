@@ -7,7 +7,7 @@ struct ReleaseUpdate: Equatable {
 }
 
 enum AppReleases {
-    static let fallbackVersion = "0.4.8"
+    static let fallbackVersion = "0.4.8a"
     static let releasesPageURL = URL(string: "https://github.com/luispcoutinho/spacectl-ui/releases")!
     private static let latestAPIURL = URL(string: "https://api.github.com/repos/luispcoutinho/spacectl-ui/releases/latest")!
 
@@ -55,15 +55,32 @@ enum AppReleases {
         return s
     }
 
-    /// Numeric semver comparison ("0.4.10" > "0.4.7", "0.5.0" > "0.4.7").
+    private struct VersionPart: Comparable {
+        let number: Int
+        let suffix: String
+
+        init(_ raw: Substring) {
+            let digits = raw.prefix(while: \.isNumber)
+            self.number = Int(digits) ?? 0
+            self.suffix = raw[digits.endIndex...].lowercased()
+        }
+
+        static func < (lhs: VersionPart, rhs: VersionPart) -> Bool {
+            if lhs.number != rhs.number { return lhs.number < rhs.number }
+            return lhs.suffix < rhs.suffix
+        }
+    }
+
+    /// Numeric + patch-suffix version comparison ("0.4.8a" > "0.4.8", "0.4.10" > "0.4.8a", "0.5.0" > "0.4.8a").
     static func isNewer(_ candidate: String, than current: String) -> Bool {
-        let a = candidate.split(separator: ".").map { Int($0) ?? 0 }
-        let b = current.split(separator: ".").map { Int($0) ?? 0 }
+        let a = candidate.split(separator: ".").map(VersionPart.init)
+        let b = current.split(separator: ".").map(VersionPart.init)
         guard !a.isEmpty, !b.isEmpty else { return false }
+        let zero = VersionPart("0")
         let count = max(a.count, b.count)
         for i in 0..<count {
-            let lhs = i < a.count ? a[i] : 0
-            let rhs = i < b.count ? b[i] : 0
+            let lhs = i < a.count ? a[i] : zero
+            let rhs = i < b.count ? b[i] : zero
             if lhs != rhs { return lhs > rhs }
         }
         return false

@@ -105,7 +105,7 @@ Press **⌘K** (or click the **⌘** button at the bottom of the left icon rail)
 
 | What you type | What you get |
 |---|---|
-| Nothing | If a stack is open: the tab names and Refresh. Then your favorite stacks, your 8 most recent stacks, and the stacks currently listed in the sidebar search (up to 30) |
+| Nothing | If a stack is open: the tab names, Refresh, and the Run history auto-refresh toggle. Then your favorite stacks, your 8 most recent stacks, and the stacks currently listed in the sidebar search (up to 30) |
 | 1 character | The same list, filtered locally |
 | 2 or more characters | The same, plus a server search for stacks (up to 30), after a 0.3 second pause |
 
@@ -174,6 +174,8 @@ The top half is the list of runs; the bottom half shows the **changes** of the s
 | Title | The run's title |
 
 **Filter.** An **All | Tracked | Proposed | Drift** switch appears above the list only when the stack has runs besides tracked ones. If a filter matches nothing it says "No drift runs" (and so on).
+
+**Auto-refresh.** An **Auto-refresh (30s)** switch in the top-right corner of Run history (and the Run history card in Everything) refreshes the run list in place every 30 seconds while viewing Run history or Everything, without clearing your selected run or closing an open details popover. Next to the switch, `Updated <time>` shows when the list was last fetched. When a run appears or changes state, the selected run's changes and the stack header state also update automatically. Flip the switch off (saved across launches) to disable automatic polling.
 
 **Selecting a run.** A single click selects it. The selection decides which run the changes pane, **Logs** and **Live logs** show. With nothing selected, the default is the **latest tracked run** (or, if there is none, the newest run of any type).
 
@@ -379,7 +381,7 @@ Every Spacelift read is a `spacectl` command; the app never contacts Spacelift d
 | Default worker pool status | `workerpool list -o json` (or `api` `publicWorkerPool` when no private pools exist) | On launch, every 60 seconds, on click, after login, and on Refresh (⌘R) |
 | Search results | `stack list --search <text> --limit <n>` | After you stop typing (2+ characters) |
 | Header and Overview cards | `stack show` | When a stack opens, and on Refresh |
-| Run history, latest run | `stack run list` (tracked) and `stack run list --preview-runs` (proposed and drift), in parallel | Overview, Run history, Logs and Live logs; and for every tab when actions are enabled |
+| Run history, latest run | `stack run list` (tracked) and `stack run list --preview-runs` (proposed and drift), in parallel | Overview, Run history, Logs and Live logs (plus every 30 seconds on Run history and Everything while Auto-refresh is on); and for every tab when actions are enabled |
 | Changes pane | `stack changes --run <id>` | When you select a run (cached per run) |
 | Logs | `stack logs --run <id> [--phase <p>]` | When you open Logs or change run or phase |
 | Live logs | `stack logs --run <id> --tail` | When you open Live logs |
@@ -391,7 +393,7 @@ Every Spacelift read is a `spacectl` command; the app never contacts Spacelift d
 
 Notes:
 
-- **Caching.** Each piece of data loads once per stack and is kept until you press **Refresh** (⌘R) or open another stack. Switching tabs does not re-fetch.
+- **Caching.** Each piece of data loads once per stack and is kept until you press **Refresh** (⌘R) or open another stack, except Run history when **Auto-refresh (30s)** is enabled. Switching tabs does not re-fetch unless you return to Run history or Everything with Auto-refresh on after 30 seconds have elapsed.
 - **Refresh** clears everything for the open stack and reloads what the current tab needs.
 - If the preview-runs call fails, the app still shows tracked runs.
 - The sidebar never loads more than the search results. Opening a stack loads it on its own, so a stack opened from Favorites or Recent shows its live state even if it is not in the search results.
@@ -413,7 +415,7 @@ Notes:
 
 ## Stored data and reset
 
-The app stores your favorite stacks (IDs), recent stacks (IDs and times), sidebar layout preferences (collapsed state and width), your Spacelift domain URL (`spaceliftURL`), and the "Enable actions" setting in macOS preferences under `io.github.luispcoutinho.spacectl-ui`. It stores no credentials: authentication tokens belong to `spacectl` and its own configuration. It writes no files of its own.
+The app stores your favorite stacks (IDs), recent stacks (IDs and times), sidebar layout preferences (collapsed state and width), the Run history auto-refresh setting (`runHistoryAutoRefresh`), your Spacelift domain URL (`spaceliftURL`), and the "Enable actions" setting in macOS preferences under `io.github.luispcoutinho.spacectl-ui`. It stores no credentials: authentication tokens belong to `spacectl` and its own configuration. It writes no files of its own.
 
 To reset everything (favorites, history, saved URL, and actions back to off):
 
@@ -432,6 +434,7 @@ defaults delete io.github.luispcoutinho.spacectl-ui
 | Runs fetched per type | 10 tracked and 10 proposed (including drift) |
 | Runs in progress at once in a batch | 3 |
 | Batch state check interval | 10 seconds |
+| Run history auto-refresh interval | 30 seconds |
 | Worker pool refresh interval | 60 seconds |
 | Minimum window size | 1200 by 650 |
 

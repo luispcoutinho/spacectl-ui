@@ -18,7 +18,7 @@ The full [user manual](MANUAL.md) describes every feature, edge case, and condit
 
 ### Command palette (`⌘K`)
 
-Press `⌘K` (or click the `⌘` button at the bottom of the left icon rail) to jump between tabs, refresh the open stack, open **Favorite** or **Recent** stacks, filter loaded sidebar stacks locally, or search stacks on the server (`2+` characters, up to `30` results). Multi-word queries match all words; use `↑`/`↓` and `↵` to pick, or `Esc` to dismiss.
+Press `⌘K` (or click the `⌘` button at the bottom of the left icon rail) to jump between tabs, refresh the open stack, toggle Run history auto-refresh, open **Favorite** or **Recent** stacks, filter loaded sidebar stacks locally, or search stacks on the server (`2+` characters, up to `30` results). Multi-word queries match all words; use `↑`/`↓` and `↵` to pick, or `Esc` to dismiss.
 
 ![Command palette with collapsed sidebar icon rail](docs/screenshots/command-palette.png)
 
@@ -32,10 +32,11 @@ Press `⌘K` (or click the `⌘` button at the bottom of the left icon rail) to 
 
 ### Stack tabs
 
-Data for each tab loads on demand and is cached per stack until you press **Refresh** (`⌘R`) or switch stacks. Press `×` in the header (or `Esc` when no text field, sheet, popover, or log view has focus) to close the active stack.
+Data for each tab loads on demand and is cached per stack until you press **Refresh** (`⌘R`) or switch stacks (with 30-second auto-refresh in **Run history**). Press `×` in the header (or `Esc` when no text field, sheet, popover, or log view has focus) to close the active stack.
 
 - **Overview**: shows the **Latest tracked run** card (or **Latest run** when only proposed/drift runs exist) alongside cards for **Stack** metadata and labels, **VCS settings** (provider, repository, branch, tracked commit hash/author/message), **Backend** (Terraform, OpenTofu, vendor settings, managed state), **Settings** (administrative, worker pool, autodeploy, autoretry, local preview, project root, additional globs, runner image, Terraform version), expandable **Attached contexts** (item counts and names/types only), and **Attached policies**.
 - **Run history**: resizable vertical split view with runs on top (`10` tracked + `10` proposed/drift runs fetched in parallel) and the selected run's resource **Changes** (`Change`, `Resource`, `Previous address` for moved resources, cached per run) below.
+  - **Auto-refresh (30s)**: refreshes the run list in place every 30 seconds (updating changed runs' resource changes and the stack header state without losing selection or closing popovers), with an **Auto-refresh (30s)** switch and last-updated timestamp to enable or disable it at any time.
   - Filter by **All | Tracked | Proposed | Drift** when non-tracked runs exist.
   - Inspect full run metadata via the `ⓘ` row button, right-click > **Details**, or `⌘I`.
   - Double-click (or right-click > **Open logs**) to jump to that run's logs, right-click > **Follow live** for in-progress runs, or right-click > **Copy run link**.
@@ -102,7 +103,7 @@ Because macOS GUI apps do not inherit your shell `PATH`, the app checks `PATH` (
 
 ## Stored data
 
-The app stores only favorite stack IDs, recent stack IDs with open timestamps, sidebar layout preferences, your Spacelift domain URL (`spaceliftURL`), and the **Enable actions** toggle in macOS preferences (`io.github.luispcoutinho.spacectl-ui`). No credentials or stack states are persisted by the app (`spacectl` manages its own profile tokens). To reset everything:
+The app stores only favorite stack IDs, recent stack IDs with open timestamps, sidebar layout preferences, the Run history auto-refresh preference, your Spacelift domain URL (`spaceliftURL`), and the **Enable actions** toggle in macOS preferences (`io.github.luispcoutinho.spacectl-ui`). No credentials or stack states are persisted by the app (`spacectl` manages its own profile tokens). To reset everything:
 
 ```bash
 defaults delete io.github.luispcoutinho.spacectl-ui
