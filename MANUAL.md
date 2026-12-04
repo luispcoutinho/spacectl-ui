@@ -370,7 +370,7 @@ Preview is the default because it cannot change infrastructure. The line under t
 
 ## How the app gets its data
 
-Every Spacelift read is a `spacectl` command; the app never contacts Spacelift directly. Separately, it checks GitHub Releases (`api.github.com/repos/luispcoutinho/spacectl-ui/releases/latest`) on launch, every 6 hours, and when you click **Check for Updates** in Settings, showing an update icon in the lower-left rail when a newer version is available (failing silently if offline).
+Every Spacelift read is a `spacectl` command; the app never contacts Spacelift directly. Separately, it checks GitHub Releases (`api.github.com/repos/luispcoutinho/spacectl-ui/releases/latest`) on launch, every hour, and when you click **Check for Updates** in Settings, showing an update icon in the lower-left rail when a newer version is available (failing silently if offline).
 
 | What you see | Command | When it runs |
 |---|---|---|
