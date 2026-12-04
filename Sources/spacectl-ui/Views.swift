@@ -948,19 +948,15 @@ struct HistorySection: View {
     @Bindable var model: StacksViewModel
     let embedded: Bool
 
+    private var hasNonTrackedRuns: Bool {
+        (model.runs.value ?? []).contains { $0.kind != .tracked }
+    }
+
     var body: some View {
-        LoadView(state: model.runs) { all in
-            let runs = all.filter { model.runFilter.includes($0) }
-            VStack(alignment: .leading, spacing: 8) {
-                // Only worth showing when the stack has proposed or drift runs next to the tracked ones.
-                if all.contains(where: { $0.kind != .tracked }) {
-                    Picker("Show", selection: $model.runFilter) {
-                        ForEach(RunFilter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                    .frame(maxWidth: 380)
-                    .padding(.horizontal, embedded ? 0 : 16).padding(.top, embedded ? 0 : 8)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            headerBar
+            LoadView(state: model.runs) { all in
+                let runs = all.filter { model.runFilter.includes($0) }
                 if all.isEmpty {
                     NoRunsView(model: model)
                 } else if runs.isEmpty {
@@ -970,6 +966,45 @@ struct HistorySection: View {
                 }
             }
         }
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: 10) {
+            // Only worth showing when the stack has proposed or drift runs next to the tracked ones.
+            if hasNonTrackedRuns {
+                Picker("Show", selection: $model.runFilter) {
+                    ForEach(RunFilter.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .frame(maxWidth: 380)
+            }
+            Spacer()
+            if model.runsRefreshing {
+                ProgressView().controlSize(.mini)
+            }
+            if let updatedAt = model.runsUpdatedAt {
+                Text("Updated \(updatedAt.formatted(date: .omitted, time: .standard))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.muted)
+            }
+            HStack(spacing: 6) {
+                Text("Auto-refresh (\(StacksViewModel.runHistoryRefreshSeconds)s)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(model.autoRefreshRuns ? .primary : Theme.muted)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.autoRefreshRuns.toggle() }
+                Toggle("Auto-refresh run history every \(StacksViewModel.runHistoryRefreshSeconds) seconds",
+                       isOn: $model.autoRefreshRuns)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .controlSize(.mini)
+            }
+            .fixedSize()
+            .help("Automatically refresh run history every \(StacksViewModel.runHistoryRefreshSeconds) seconds")
+        }
+        .padding(.horizontal, embedded ? 0 : 16)
+        .padding(.top, embedded ? 0 : 12)
+        .padding(.bottom, embedded ? 8 : 0)
     }
 
     private func table(_ runs: [Run]) -> some View {

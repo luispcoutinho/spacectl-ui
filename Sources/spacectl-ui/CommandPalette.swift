@@ -3,7 +3,7 @@ import AppKit
 
 /// One row in the ⌘K palette: a tab to jump to, an action, or a stack to open.
 struct PaletteItem: Identifiable {
-    enum Kind { case tab(DetailTab), refresh, stack(Stack), stackID(String) }
+    enum Kind { case tab(DetailTab), refresh, toggleAutoRefreshRuns, stack(Stack), stackID(String) }
     let id: String
     let title: String
     let subtitle: String
@@ -46,6 +46,8 @@ extension StacksViewModel {
             tab = t
         case .refresh:
             refresh()
+        case .toggleAutoRefreshRuns:
+            autoRefreshRuns.toggle()
         case .stack(let s):
             // The stack may come from the palette's own search, so make sure the sidebar lists it.
             if !stacks.contains(where: { $0.id == s.id }) { stacks.insert(s, at: 0) }
@@ -85,6 +87,16 @@ extension StacksViewModel {
             if matches("refresh reload") {
                 items.append(PaletteItem(id: "refresh", title: "Refresh", subtitle: "Reload the selected stack",
                                          icon: "arrow.clockwise", badge: "Action", kind: .refresh))
+            }
+            if matches("auto-refresh auto refresh run history") {
+                items.append(PaletteItem(
+                    id: "toggle-auto-refresh-runs",
+                    title: autoRefreshRuns ? "Disable Run History Auto-Refresh" : "Enable Run History Auto-Refresh",
+                    subtitle: "Automatically refresh run history every \(Self.runHistoryRefreshSeconds)s (currently \(autoRefreshRuns ? "on" : "off"))",
+                    icon: "clock.arrow.2.circlepath",
+                    badge: "Action",
+                    kind: .toggleAutoRefreshRuns
+                ))
             }
         }
 

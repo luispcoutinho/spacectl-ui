@@ -35,7 +35,13 @@ final class StacksViewModel {
     var searchError: String?
 
     // UI state (kept here rather than in @State: that macro plugin ships with Xcode only)
-    var tab: DetailTab = .overview
+    static let runHistoryRefreshSeconds = 30
+
+    var tab: DetailTab = .overview {
+        didSet {
+            if !shouldAutoRefreshRunHistory { syncRunHistoryAutoRefresh(triggerImmediateIfStale: false) }
+        }
+    }
     var outputFilter = ""
     var environmentFilter = ""
     var logPhase = ""
@@ -43,6 +49,14 @@ final class StacksViewModel {
     var autoscroll = true
     var runFilter: RunFilter = .all
     var detailsRunID: String?      // run whose details popover is open in Run history
+    var autoRefreshRuns: Bool = (UserDefaults.standard.object(forKey: "runHistoryAutoRefresh") as? Bool) ?? true {
+        didSet {
+            UserDefaults.standard.set(autoRefreshRuns, forKey: "runHistoryAutoRefresh")
+            syncRunHistoryAutoRefresh(triggerImmediateIfStale: autoRefreshRuns)
+        }
+    }
+    var runsRefreshing = false
+    var runsUpdatedAt: Date?
     var endpoint: String?          // base URL of the active Spacelift profile
     var workerPool: Load<WorkerPoolStatus> = .idle
     var workerPoolRefreshing = false
@@ -52,6 +66,9 @@ final class StacksViewModel {
     @ObservationIgnored private var copyRunTask: Task<Void, Never>?
     @ObservationIgnored private var workerPoolTask: Task<Void, Never>?
     @ObservationIgnored private var workerPoolLoopTask: Task<Void, Never>?
+    @ObservationIgnored private var runsRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var runHistoryLoopTask: Task<Void, Never>?
+    @ObservationIgnored private var changesRefreshTask: Task<Void, Never>?
 
     // Selection and per-stack data, each loaded on demand
     var selectedID: String?
@@ -201,6 +218,11 @@ final class StacksViewModel {
     private func resetData() {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
+        runsRefreshTask?.cancel(); runsRefreshTask = nil
+        runHistoryLoopTask?.cancel(); runHistoryLoopTask = nil
+        changesRefreshTask?.cancel(); changesRefreshTask = nil
+        runsRefreshing = false
+        runsUpdatedAt = nil
         logs.clear(); live.clear()
         copyStackTask?.cancel(); copyRunTask?.cancel()
         copiedStackLink = false; copiedRunLink = false
@@ -211,7 +233,10 @@ final class StacksViewModel {
 
     /// Fetch whatever the tab needs, once. Safe to call repeatedly (tab switches, appear events).
     func ensure(_ tab: DetailTab) {
-        guard let id = selectedID else { return }
+        guard let id = selectedID else {
+            syncRunHistoryAutoRefresh(triggerImmediateIfStale: false)
+            return
+        }
         // Every tab's header shows the live state, which also covers stacks opened from Recent.
         load(\.stack, id) { try await Spacectl.stackDetail(id: id) }
         if actionsEnabled { loadRuns(id) }   // the header's Trigger button needs to know whether the stack ever ran
@@ -223,9 +248,27 @@ final class StacksViewModel {
         case .everything:
             loadRuns(id); loadOutputs(id); loadEnvironment(id)
         }
+        syncRunHistoryAutoRefresh(triggerImmediateIfStale: true)
     }
 
-    private func loadRuns(_ id: String) { load(\.runs, id) { try await Spacectl.runs(stackID: id) } }
+    private func loadRuns(_ id: String) {
+        guard runs.needsLoad else { return }
+        runs = .loading
+        let task = Task {
+            do {
+                let value = try await Spacectl.runs(stackID: id)
+                if Task.isCancelled || selectedID != id { return }
+                markAuthenticated()
+                runs = .loaded(value)
+                runsUpdatedAt = Date()
+            } catch {
+                if Task.isCancelled || selectedID != id { return }
+                runs = .failed(error.localizedDescription)
+                inspectErrorForAuth(error)
+            }
+        }
+        tasks.append(task)
+    }
     private func loadOutputs(_ id: String) {
         load(\.outputs, id) { OutputFlattener.rows(from: try await Spacectl.outputs(stackID: id)) }
     }
@@ -283,6 +326,103 @@ final class StacksViewModel {
             }
         }
         tasks.append(task)
+    }
+
+    // MARK: Run history auto-refresh
+
+    private var shouldAutoRefreshRunHistory: Bool {
+        autoRefreshRuns && selectedID != nil && (tab == .history || tab == .everything)
+    }
+
+    func syncRunHistoryAutoRefresh(triggerImmediateIfStale: Bool) {
+        guard shouldAutoRefreshRunHistory else {
+            runHistoryLoopTask?.cancel(); runHistoryLoopTask = nil
+            runsRefreshTask?.cancel(); runsRefreshTask = nil
+            changesRefreshTask?.cancel(); changesRefreshTask = nil
+            runsRefreshing = false
+            return
+        }
+        if triggerImmediateIfStale, !runs.isLoading, !runsRefreshing {
+            let isStale = runsUpdatedAt.map {
+                Date().timeIntervalSince($0) >= Double(Self.runHistoryRefreshSeconds)
+            } ?? (runs.error != nil)
+            if isStale {
+                refreshRunHistory()
+            }
+        }
+        guard runHistoryLoopTask == nil else { return }
+        runHistoryLoopTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.runHistoryRefreshSeconds))
+                if Task.isCancelled { break }
+                guard let self, self.shouldAutoRefreshRunHistory else { break }
+                self.refreshRunHistory()
+            }
+        }
+    }
+
+    /// Refreshes run history in place so the table, selection, and open popovers do not flicker.
+    func refreshRunHistory() {
+        guard let id = selectedID, !spacectlMissing, !isUnauthenticated, !runs.isLoading else { return }
+        runsRefreshTask?.cancel()
+        runsRefreshing = true
+        runsRefreshTask = Task {
+            defer { if !Task.isCancelled { runsRefreshing = false } }
+            do {
+                let freshRuns = try await Spacectl.runs(stackID: id)
+                if Task.isCancelled || selectedID != id { return }
+                markAuthenticated()
+                let oldStates = Dictionary(uniqueKeysWithValues: (runs.value ?? []).map { ($0.id, $0.state) })
+                let changedRunIDs = Set(freshRuns.filter { oldStates[$0.id] != $0.state }.map(\.id))
+                let listChanged = !changedRunIDs.isEmpty || (runs.value?.count != freshRuns.count)
+
+                runs = .loaded(freshRuns)
+                runsUpdatedAt = Date()
+
+                if let pinned = logRunID, !freshRuns.contains(where: { $0.id == pinned }) {
+                    logRunID = nil
+                }
+                if let details = detailsRunID, !freshRuns.contains(where: { $0.id == details }) {
+                    detailsRunID = nil
+                }
+
+                for runID in changedRunIDs where runID != effectiveRunID {
+                    changes.removeValue(forKey: runID)
+                }
+                if let activeRunID = effectiveRunID,
+                   changedRunIDs.contains(activeRunID) || (changes[activeRunID]?.needsLoad ?? true) {
+                    refreshChanges(stackID: id, runID: activeRunID)
+                }
+
+                if listChanged, let detail = try? await Spacectl.stackDetail(id: id),
+                   !Task.isCancelled, selectedID == id {
+                    stack = .loaded(detail)
+                    if let idx = stacks.firstIndex(where: { $0.id == id }) {
+                        stacks[idx] = detail
+                    }
+                }
+            } catch {
+                if Task.isCancelled || selectedID != id { return }
+                if runs.value == nil {
+                    runs = .failed(error.localizedDescription)
+                }
+                inspectErrorForAuth(error)
+            }
+        }
+    }
+
+    private func refreshChanges(stackID id: String, runID: String) {
+        if changes[runID]?.value == nil {
+            ensureChanges()
+            return
+        }
+        changesRefreshTask?.cancel()
+        changesRefreshTask = Task {
+            if let rows = try? await Spacectl.changes(stackID: id, runID: runID),
+               !Task.isCancelled, selectedID == id {
+                changes[runID] = .loaded(rows)
+            }
+        }
     }
 
     // MARK: Worker pool, links & logs
