@@ -3,7 +3,11 @@ import AppKit
 
 /// One row in the ⌘K palette: a tab to jump to, an action, or a stack to open.
 struct PaletteItem: Identifiable {
-    enum Kind { case tab(DetailTab), refresh, toggleAutoRefreshRuns, stack(Stack), stackID(String) }
+    enum Kind {
+        case tab(DetailTab), refresh, toggleAutoRefreshRuns
+        case filterNotFinished, clearStatusFilter
+        case stack(Stack), stackID(String)
+    }
     let id: String
     let title: String
     let subtitle: String
@@ -48,6 +52,12 @@ extension StacksViewModel {
             refresh()
         case .toggleAutoRefreshRuns:
             autoRefreshRuns.toggle()
+        case .filterNotFinished:
+            filterNotFinished()
+            if sidebarMode != .search && sidebarMode != .trigger { sidebarMode = .search }
+            sidebarCollapsed = false
+        case .clearStatusFilter:
+            clearStatusFilter()
         case .stack(let s):
             // The stack may come from the palette's own search, so make sure the sidebar lists it.
             if !stacks.contains(where: { $0.id == s.id }) { stacks.insert(s, at: 0) }
@@ -101,6 +111,26 @@ extension StacksViewModel {
         }
 
         let q = paletteQuery.trimmingCharacters(in: .whitespaces)
+        if hasStatusFilter && matches("clear reset status filter state all") {
+            items.append(PaletteItem(
+                id: "clear-status-filter",
+                title: "Clear Stack Status Filter",
+                subtitle: "Show all statuses in sidebar search (currently: \(statusFilterSummary))",
+                icon: "line.3.horizontal.decrease.circle",
+                badge: "Filter",
+                kind: .clearStatusFilter
+            ))
+        }
+        if !q.isEmpty && !isExcludingOnlyFinished && matches("filter status state not finished exclude non-finished") {
+            items.append(PaletteItem(
+                id: "filter-not-finished",
+                title: "Filter Stacks: Not FINISHED",
+                subtitle: "Exclude FINISHED stacks from sidebar search results",
+                icon: "line.3.horizontal.decrease.circle.fill",
+                badge: "Filter",
+                kind: .filterNotFinished
+            ))
+        }
         // Favorites and recently opened stacks come first, so an empty palette is a quick way back.
         var seen = Set<String>()
         for id in favorites.filter({ matches($0) }).prefix(30) {
@@ -116,7 +146,7 @@ extension StacksViewModel {
                                      subtitle: "Opened \(relativeTime(r.openedAt))",
                                      icon: "clock", badge: "Recent", kind: .stackID(r.id)))
         }
-        let source = q.count >= 2 ? paletteStacks : stacks
+        let source = q.count >= 2 ? paletteStacks : filteredStacks
         for s in source.filter({ matches($0.id) && !seen.contains($0.id) }).prefix(30) {
             items.append(PaletteItem(id: "stack-\(s.id)", title: s.id,
                                      subtitle: "\(prettyState(s.state)) · \(s.trackedCommit?.authorName ?? "-")",

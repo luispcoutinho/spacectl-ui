@@ -87,7 +87,7 @@ extension StacksViewModel {
     /// Deploy only lists stacks that have run before: a never-run stack has the state NONE, and its first
     /// deployment is started from its own page. A preview applies nothing, so it covers every match.
     var triggerCandidates: [Stack] {
-        triggerAction == .preview ? stacks : stacks.filter { ($0.state ?? "NONE") != "NONE" }
+        triggerAction == .preview ? filteredStacks : filteredStacks.filter { $0.normalizedState != "NONE" }
     }
 
     /// Ticked stacks that are still in the results; ticks for stacks the search no longer shows never count.

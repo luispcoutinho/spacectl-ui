@@ -84,11 +84,15 @@ extension StacksViewModel {
     /// The Esc shortcut backs off while a text field or the log view has focus, so it never eats Esc meant for them.
     func closeStack(viaEscape: Bool = false) {
         guard selectedID != nil, !paletteOpen, !settingsOpen else { return }
-        if viaEscape, NSApp.keyWindow?.firstResponder is NSText { return }
+        if viaEscape {
+            if statusFilterPopoverOpen { statusFilterPopoverOpen = false; return }
+            if NSApp.keyWindow?.firstResponder is NSText { return }
+        }
         selectedID = nil
     }
 
     func toggleSidebar() {
+        if !sidebarCollapsed { statusFilterPopoverOpen = false }
         sidebarCollapsed.toggle()
     }
 }

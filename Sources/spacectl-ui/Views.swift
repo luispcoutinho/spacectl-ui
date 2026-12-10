@@ -346,8 +346,10 @@ struct StackListView: View {
                 Button {
                     withAnimation(.easeOut(duration: 0.14)) {
                         if !model.sidebarCollapsed && model.sidebarMode == mode {
+                            model.statusFilterPopoverOpen = false
                             model.sidebarCollapsed = true
                         } else {
+                            if mode != .search && mode != .trigger { model.statusFilterPopoverOpen = false }
                             model.sidebarMode = mode
                             model.sidebarCollapsed = false
                         }
@@ -462,7 +464,7 @@ struct StackListView: View {
             Divider().overlay(Theme.border)
 
             if (model.sidebarMode == .search || model.sidebarMode == .trigger) && model.triggerBatch.isEmpty {
-                searchField.padding(12)
+                searchControls.padding(12)
             }
 
             Group {
@@ -482,6 +484,18 @@ struct StackListView: View {
         .frame(maxHeight: .infinity)
     }
 
+    private var searchControls: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                searchField
+                statusFilterButton
+            }
+            if model.hasStatusFilter {
+                activeStatusFilterBar
+            }
+        }
+    }
+
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
@@ -489,11 +503,70 @@ struct StackListView: View {
             if !model.query.isEmpty {
                 Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain).foregroundStyle(Theme.muted)
+                    .help("Clear search")
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+    }
+
+    private var statusFilterButton: some View {
+        Button { model.statusFilterPopoverOpen.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: model.hasStatusFilter
+                      ? "line.3.horizontal.decrease.circle.fill"
+                      : "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 14, weight: model.hasStatusFilter ? .semibold : .regular))
+                if model.hasStatusFilter {
+                    Text("\(model.statusFilterSelection.count)")
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                }
+            }
+            .padding(.horizontal, 9).padding(.vertical, 7)
+            .background(model.hasStatusFilter ? Theme.accent.opacity(0.2) : Theme.card,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .stroke(model.hasStatusFilter ? Theme.accent.opacity(0.55) : Theme.border))
+            .foregroundStyle(model.hasStatusFilter ? Theme.accent : Theme.muted)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(model.hasStatusFilter
+              ? "Status filter (\(model.statusFilterSummary)) — click to edit"
+              : "Filter stacks by status")
+        .popover(isPresented: $model.statusFilterPopoverOpen, arrowEdge: .bottom) {
+            StackStatusFilterPopover(model: model)
+        }
+    }
+
+    private var activeStatusFilterBar: some View {
+        HStack(spacing: 6) {
+            Button { model.statusFilterPopoverOpen = true } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.caption2.weight(.semibold))
+                    Text(model.statusFilterSummary)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Theme.accent)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Edit status filter")
+            Spacer(minLength: 4)
+            Button { model.clearStatusFilter() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
+            .buttonStyle(.plain)
+            .help("Clear status filter")
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.accent.opacity(0.3)))
     }
 
     private var favoritesList: some View {
@@ -560,7 +633,7 @@ struct StackListView: View {
             switch model.sidebarMode {
             case .search, .trigger:
                 if model.isSearching { ProgressView().controlSize(.small) }
-                Text(model.stacks.isEmpty ? "" : "\(model.stacks.count) stacks")
+                Text(stackCountLabel)
                     .font(.caption).foregroundStyle(Theme.muted)
             case .favorites:
                 Text(model.favorites.isEmpty ? "" : "\(model.favorites.count) \(model.favorites.count == 1 ? "favorite" : "favorites")")
@@ -579,8 +652,16 @@ struct StackListView: View {
         .background(Theme.sidebar)
     }
 
+    private var stackCountLabel: String {
+        guard !model.stacks.isEmpty else { return "" }
+        if model.hasStatusFilter {
+            return "\(model.filteredStacks.count) of \(model.stacks.count) stacks"
+        }
+        return "\(model.stacks.count) \(model.stacks.count == 1 ? "stack" : "stacks")"
+    }
+
     private var searchList: some View {
-        List(model.stacks, selection: $model.selectedID) { stack in
+        List(model.filteredStacks, selection: $model.selectedID) { stack in
             HStack(spacing: 10) {
                 Circle().fill(stateColor(stack.state)).frame(width: 8, height: 8)
                     .shadow(color: stateColor(stack.state).opacity(0.7), radius: 3)
@@ -630,7 +711,126 @@ struct StackListView: View {
             } else {
                 ContentUnavailableView.search(text: model.query)
             }
+        } else if model.filteredStacks.isEmpty && !model.isSearching {
+            ContentUnavailableView {
+                Label("No matching stacks", systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text("None of the \(model.stacks.count) searched \(model.stacks.count == 1 ? "stack matches" : "stacks match") the status filter (\(model.statusFilterSummary)).")
+            } actions: {
+                Button("Clear status filter") { model.clearStatusFilter() }
+            }
         }
+    }
+}
+
+struct StackStatusFilterPopover: View {
+    @Bindable var model: StacksViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Filter by status")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if model.hasStatusFilter {
+                    Button("Reset") { model.clearStatusFilter() }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+
+            Picker("Mode", selection: $model.statusFilterMode) {
+                ForEach(StackStatusFilterMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            Text(model.statusFilterMode == .include
+                 ? "Show stacks matching any selected status."
+                 : "Hide stacks matching any selected status.")
+                .font(.caption)
+                .foregroundStyle(Theme.muted)
+
+            HStack(spacing: 8) {
+                Button {
+                    if model.isExcludingOnlyFinished {
+                        model.clearStatusFilter()
+                    } else {
+                        model.filterNotFinished()
+                    }
+                } label: {
+                    Text("Not FINISHED")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(model.isExcludingOnlyFinished ? Theme.accent.opacity(0.24) : Theme.card,
+                                    in: Capsule())
+                        .overlay(Capsule().stroke(model.isExcludingOnlyFinished ? Theme.accent.opacity(0.6) : Theme.border))
+                        .foregroundStyle(model.isExcludingOnlyFinished ? Theme.accent : .primary)
+                }
+                .buttonStyle(.plain)
+                .help("Show all matching stacks that are not in FINISHED status")
+
+                Spacer()
+
+                Button("Select all") { model.selectAllStatuses() }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Theme.accent)
+                    .disabled(model.statusFilterMode == .include
+                              && model.statusFilterSelection.count == StackStatus.allCases.count)
+
+                Button("Clear") { model.clearStatusFilter() }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Theme.accent)
+                    .disabled(!model.hasStatusFilter)
+            }
+
+            Divider().overlay(Theme.border)
+
+            VStack(spacing: 2) {
+                ForEach(StackStatus.allCases) { status in
+                    statusRow(status)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 272)
+        .preferredColorScheme(.dark)
+        .tint(Theme.accent)
+    }
+
+    private func statusRow(_ status: StackStatus) -> some View {
+        let selected = model.statusFilterSelection.contains(status)
+        let count = model.statusCount(status)
+        return Button {
+            model.toggleStatusFilter(status)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 13))
+                    .foregroundStyle(selected ? Theme.accent : Theme.muted)
+                Circle()
+                    .fill(stateColor(status.rawValue))
+                    .frame(width: 7, height: 7)
+                Text(status.rawValue)
+                    .font(.caption.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if !model.stacks.isEmpty {
+                    Text("\(count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(count > 0 ? Theme.muted : Theme.muted.opacity(0.45))
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(selected ? Theme.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

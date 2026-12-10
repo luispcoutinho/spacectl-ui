@@ -53,6 +53,36 @@ struct Stack: Decodable, Identifiable, Hashable {
 
     /// A run is already holding the stack, so a new run would queue behind it.
     var hasBlocker: Bool { Blocker?.present ?? false }
+
+    /// Uppercased stack state, defaulting to `NONE` when Spacelift omits it.
+    var normalizedState: String {
+        let trimmed = (state ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return trimmed.isEmpty ? "NONE" : trimmed
+    }
+}
+
+/// Spacelift stack states offered in the sidebar status filter.
+enum StackStatus: String, CaseIterable, Identifiable {
+    case finished = "FINISHED"
+    case none = "NONE"
+    case failed = "FAILED"
+    case discarded = "DISCARDED"
+    case unconfirmed = "UNCONFIRMED"
+    case applying = "APPLYING"
+    case confirmed = "CONFIRMED"
+    case destroying = "DESTROYING"
+    case initializing = "INITIALIZING"
+    case planning = "PLANNING"
+    case preparing = "PREPARING"
+
+    var id: String { rawValue }
+}
+
+enum StackStatusFilterMode: String, CaseIterable, Identifiable {
+    case include = "Include"
+    case exclude = "Exclude"
+
+    var id: String { rawValue }
 }
 
 /// spacectl prints `{}` when nothing blocks the stack; any non-empty object means a blocking run.
