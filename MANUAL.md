@@ -81,6 +81,7 @@ A stack with the state **None** has never run a tracked run. States are shown ti
 - Search runs on the server, because listing every stack takes minutes. It needs at least **2 characters** and starts about 0.4 seconds after you stop typing.
 - The text is passed to Spacelift's own stack search, so what matches is decided by Spacelift.
 - Results are limited to **200**, sorted by ID. If you see 200, narrow the search.
+- **Status filter:** click the filter button next to the search box to filter the searched stacks by status (`FINISHED`, `NONE`, `FAILED`, `DISCARDED`, `UNCONFIRMED`, `APPLYING`, `CONFIRMED`, `DESTROYING`, `INITIALIZING`, `PLANNING`, `PREPARING`), with live per-status counts from the current search results. Switch between **Include** (show matching statuses) and **Exclude** (hide matching statuses), or click **Not FINISHED** to show every searched stack that is not in `FINISHED` status. When active, a summary pill appears beneath the search box with a one-click clear button, and the sidebar footer shows `<filtered> of <total> stacks`.
 - Each result shows a colored state dot, the stack ID, the state and the author of the tracked commit.
 - Click a result to open it. The × inside the search field clears the text.
 
@@ -308,7 +309,7 @@ Starts a run on each selected stack. It is an item in the sidebar's vertical nav
 
 Preview is the default because it cannot change infrastructure. The line under the switch repeats what the chosen action does.
 
-**What it lists.** The same search as the Search tab (2+ characters, up to 200 results). The search field is shared, so typing in one tab changes the other's results.
+**What it lists.** The same search and status filter as the Search tab (2+ characters, up to 200 server results). Both the search field and the status filter are shared, so changing either in one tab updates the other's results.
 
 - **Preview** lists **every match**, including stacks that have never run (a preview works on any stack).
 - **Deploy** lists only stacks that **have run before**. Never-run stacks are hidden, with a note saying how many; start their first run from the Trigger button on their own page.

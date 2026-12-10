@@ -33,6 +33,9 @@ final class StacksViewModel {
     var stacks: [Stack] = []
     var isSearching = false
     var searchError: String?
+    var statusFilterMode: StackStatusFilterMode = .include
+    var statusFilterSelection = Set<StackStatus>()
+    var statusFilterPopoverOpen = false
 
     // UI state (kept here rather than in @State: that macro plugin ships with Xcode only)
     static let runHistoryRefreshSeconds = 30
@@ -174,6 +177,75 @@ final class StacksViewModel {
     }
 
     // MARK: Search
+
+    var hasStatusFilter: Bool { !statusFilterSelection.isEmpty }
+
+    var filteredStacks: [Stack] {
+        guard hasStatusFilter else { return stacks }
+        return stacks.filter { matchesStatusFilter($0) }
+    }
+
+    var isExcludingOnlyFinished: Bool {
+        (statusFilterMode == .exclude && statusFilterSelection == [.finished])
+            || (statusFilterMode == .include
+                && statusFilterSelection == Set(StackStatus.allCases.filter { $0 != .finished }))
+    }
+
+    var statusFilterSummary: String {
+        let ordered = StackStatus.allCases.filter { statusFilterSelection.contains($0) }
+        guard !ordered.isEmpty else { return "All statuses" }
+        switch statusFilterMode {
+        case .exclude:
+            if ordered.count <= 2 {
+                return "Not " + ordered.map(\.rawValue).joined(separator: ", ")
+            }
+            return "Not \(ordered.count) statuses"
+        case .include:
+            if ordered.count == StackStatus.allCases.count {
+                return "All \(ordered.count) statuses"
+            }
+            if ordered.count == StackStatus.allCases.count - 1,
+               let missing = StackStatus.allCases.first(where: { !statusFilterSelection.contains($0) }) {
+                return "Not \(missing.rawValue)"
+            }
+            if ordered.count <= 2 {
+                return ordered.map(\.rawValue).joined(separator: ", ")
+            }
+            return "\(ordered.count) statuses"
+        }
+    }
+
+    func matchesStatusFilter(_ stack: Stack) -> Bool {
+        guard !statusFilterSelection.isEmpty else { return true }
+        let matches = statusFilterSelection.contains { $0.rawValue == stack.normalizedState }
+        return statusFilterMode == .include ? matches : !matches
+    }
+
+    func statusCount(_ status: StackStatus) -> Int {
+        stacks.filter { $0.normalizedState == status.rawValue }.count
+    }
+
+    func toggleStatusFilter(_ status: StackStatus) {
+        if statusFilterSelection.contains(status) {
+            statusFilterSelection.remove(status)
+        } else {
+            statusFilterSelection.insert(status)
+        }
+    }
+
+    func selectAllStatuses() {
+        statusFilterMode = .include
+        statusFilterSelection = Set(StackStatus.allCases)
+    }
+
+    func filterNotFinished() {
+        statusFilterMode = .exclude
+        statusFilterSelection = [.finished]
+    }
+
+    func clearStatusFilter() {
+        statusFilterSelection.removeAll()
+    }
 
     /// Debounced server-side search; a newer keystroke cancels the previous request's result.
     func queryChanged() {

@@ -17,7 +17,7 @@ struct TriggerListView: View {
 
     private var selection: some View {
         let candidates = model.triggerCandidates
-        let hidden = model.stacks.count - candidates.count
+        let hidden = model.filteredStacks.count - candidates.count
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Picker("Action", selection: $model.triggerAction) {
@@ -118,6 +118,16 @@ struct TriggerListView: View {
             if model.query.trimmingCharacters(in: .whitespaces).count < 2 {
                 ContentUnavailableView("Search for stacks", systemImage: "magnifyingglass",
                                        description: Text("Type at least 2 characters. Deploy lists only stacks that have run before."))
+            } else if model.stacks.isEmpty {
+                ContentUnavailableView.search(text: model.query)
+            } else if model.filteredStacks.isEmpty {
+                ContentUnavailableView {
+                    Label("No matching stacks", systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text("None of the \(model.stacks.count) searched \(model.stacks.count == 1 ? "stack matches" : "stacks match") the status filter (\(model.statusFilterSummary)).")
+                } actions: {
+                    Button("Clear status filter") { model.clearStatusFilter() }
+                }
             } else {
                 ContentUnavailableView("No stacks to deploy", systemImage: "tray",
                                        description: Text("None of the matches has run before. Preview works on any stack."))
