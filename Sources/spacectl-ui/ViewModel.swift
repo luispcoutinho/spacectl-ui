@@ -105,10 +105,16 @@ final class StacksViewModel {
     var actionsEnabled = UserDefaults.standard.bool(forKey: "actionsEnabled") {
         didSet {
             UserDefaults.standard.set(actionsEnabled, forKey: "actionsEnabled")
-            if !actionsEnabled { stopBatch(); if sidebarMode == .trigger { sidebarMode = .search } }
+            if !actionsEnabled {
+                stopBatch()
+                pendingAction = nil
+                reviewNote = ""
+                if sidebarMode == .trigger { sidebarMode = .search }
+            }
         }
     }
     var pendingAction: PendingAction?
+    var reviewNote = ""
     var actionBusy = false
     var actionError: String?
     var triggerSelection = Set<String>()

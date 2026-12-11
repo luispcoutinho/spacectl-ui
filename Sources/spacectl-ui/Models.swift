@@ -249,6 +249,26 @@ struct Run: Decodable, Identifiable, Hashable {
         ["PLANNING", "APPLYING", "INITIALIZING", "PREPARING", "PREPARING_APPLY", "PERFORMING",
          "DESTROYING", "QUEUED", "READY", "PENDING", "CONFIRMED"].contains(state)
     }
+
+    /// Ended for good: no further state transitions or reviews apply.
+    var isTerminal: Bool {
+        ["FINISHED", "FAILED", "DISCARDED", "CANCELED", "STOPPED", "SKIPPED"].contains(state)
+    }
+
+    var canRetry: Bool { state == "FAILED" }
+
+    /// Tracked run paused after planning (for example autodeploy off or a plan policy warning).
+    var canConfirmOrDiscard: Bool { kind == .tracked && state == "UNCONFIRMED" }
+
+    /// Proposed preview run whose plan succeeded and can be promoted into a tracked deployment.
+    var canPromote: Bool { kind == .proposed && state == "FINISHED" }
+
+    /// Waiting on an approval policy sign-off (`PENDING_REVIEW` or flagged `needsApproval` while active).
+    var canReview: Bool { !isTerminal && (needsApproval == true || state == "PENDING_REVIEW") }
+
+    var hasAvailableActions: Bool {
+        canReview || canConfirmOrDiscard || canPromote || canRetry
+    }
 }
 
 /// `value` is a JSON document encoded as a string for structured outputs.

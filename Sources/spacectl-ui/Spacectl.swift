@@ -422,6 +422,36 @@ enum Spacectl {
         _ = try await execute(["stack", "retry", "--id", stackID, "--run", runID])
     }
 
+    static func confirm(stackID: String, runID: String) async throws {
+        _ = try await execute(["stack", "confirm", "--id", stackID, "--run", runID])
+    }
+
+    static func discard(stackID: String, runID: String) async throws {
+        _ = try await execute(["stack", "discard", "--id", stackID, "--run", runID])
+    }
+
+    static func replan(stackID: String, runID: String) async throws {
+        _ = try await execute(["stack", "replan", "--id", stackID, "--run", runID])
+    }
+
+    static func promote(stackID: String, runID: String) async throws {
+        _ = try await execute(["stack", "promote", "--id", stackID, "--run", runID])
+    }
+
+    static func approve(stackID: String, runID: String, note: String = "") async throws {
+        var args = ["stack", "approve", "--id", stackID, "--run", runID]
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { args += ["--note", trimmed] }
+        _ = try await execute(args)
+    }
+
+    static func reject(stackID: String, runID: String, note: String = "") async throws {
+        var args = ["stack", "reject", "--id", stackID, "--run", runID]
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { args += ["--note", trimmed] }
+        _ = try await execute(args)
+    }
+
     static func runState(stackID: String, runID: String, preview: Bool = false) async throws -> String? {
         try await runList(stackID: stackID, max: 10, preview: preview).first { $0.id == runID }?.state
     }

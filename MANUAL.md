@@ -29,7 +29,7 @@ The app is a front end for [`spacectl`](https://github.com/spacelift-io/spacectl
 4. Use the tabs on the right: **Overview** for settings and the latest deployment, **Run history** for runs and their changes, **Logs** for a run's output.
 5. Press **⌘K** at any time to jump to a recent stack or a tab.
 
-Everything above is read-only. Starting or retrying runs is a separate, opt-in feature (see [Actions](#actions-off-by-default)).
+Everything above is read-only. Starting, reviewing, confirming, or retrying runs is a separate, opt-in feature (see [Actions](#actions-off-by-default)).
 
 ## Concepts and glossary
 
@@ -146,7 +146,7 @@ At the top, the **Latest tracked run** card: the newest run that was actually de
 | Commit | Short hash and author |
 | Approval | Whether the run needs approval |
 
-If the stack has no tracked run but has other runs, the card is titled **Latest run** and shows the newest of those. If the stack has never run it shows "No runs" (see [Never-run stacks](#never-run-stacks)).
+If the stack has no tracked run but has other runs, the card is titled **Latest run** and shows the newest of those. If the stack has never run it shows "No runs" (see [Never-run stacks](#never-run-stacks)). With **Enable actions** on, applicable run actions (**Approve**, **Reject**, **Confirm**, **Replan**, **Discard**, **Promote**, **Retry**) appear directly at the bottom of this card.
 
 Below it are cards for the stack itself:
 
@@ -189,8 +189,11 @@ The top half is the list of runs; the bottom half shows the **changes** of the s
 | Double-click, or right-click > **Open logs** | Opens the Logs tab on that run | Always |
 | Right-click > **Follow live** | Opens Live logs on that run | Enabled only for runs still in progress |
 | Right-click > **Copy run link** | Copies `<endpoint>/stack/<stackID>/run/<runID>` to the clipboard | Always |
-| Right-click > **Details**, **⌘I** or the ⓘ button | Popover with the run's fields (same as the Overview card) | Always |
-| Right-click > **Retry failed run** | See [Retry failed run](#retry-failed-run) | Actions enabled and the run is Failed |
+| Right-click > **Details**, **⌘I** or the ⓘ button | Popover with the run's fields (same as the Overview card, plus action buttons when applicable) | Always |
+| Right-click > **Approve run** / **Reject run** (or buttons in ⓘ / Overview) | See [Approve and Reject](#approve-and-reject-approval-policies) | Actions enabled and the run awaits approval (`Pending review` or `Approval: needed`) |
+| Right-click > **Confirm run** / **Replan run** / **Discard run** (or buttons in ⓘ / Overview) | See [Confirm, Replan, and Discard](#confirm-replan-and-discard) | Actions enabled, write permission, and the run is an `Unconfirmed` tracked run |
+| Right-click > **Promote proposed run** (or button in ⓘ / Overview) | See [Promote proposed run](#promote-proposed-run) | Actions enabled, write permission, and the run is a `Finished` proposed run |
+| Right-click > **Retry failed run** (or button in ⓘ / Overview) | See [Retry failed run](#retry-failed-run) | Actions enabled, write permission, and the run is `Failed` |
 
 The ⓘ popover opens next to the row's own button. **⌘I** toggles it for the selected run. Click away or press Esc to close it.
 
@@ -259,7 +262,7 @@ The app is read-only until you turn actions on: **Settings (⌘,) > Enable actio
 
 - Actions run `spacectl` as you. They use **your** permissions, and Spacelift records them under your name.
 - Every action **asks for confirmation** first.
-- The app **never** passes `--auto-confirm` or `--force-apply`. A new run applies by itself only if the stack has **autodeploy** on; otherwise it waits at Unconfirmed for a person to confirm it in Spacelift.
+- The app **never** passes `--auto-confirm` or `--force-apply`. A new run applies by itself only if the stack has **autodeploy** on and no plan policy warning; otherwise it waits at Unconfirmed until a person confirms it.
 - If `spacectl` fails (no permission, a policy rejection, a locked or disabled stack), an **Action failed** alert shows its error text, or the error appears next to the stack in a batch.
 
 ### What the app can and cannot do
@@ -270,9 +273,11 @@ The app is read-only until you turn actions on: **Settings (⌘,) > Enable actio
 | Start a new tracked run for a stack that has run before | **Trigger tab**, action **Deploy** (select just that stack) |
 | Start new tracked runs for many stacks | **Trigger tab**, action **Deploy** |
 | Start a preview (proposed run, plan only) on one or many stacks | **Trigger tab**, action **Preview** |
-| Repeat a failed run | Right-click the run > **Retry failed run** |
-| Replan, confirm or discard a run waiting for approval | Not supported: use the Spacelift UI or `spacectl stack replan`, `confirm`, `discard` |
-| Cancel or stop a run | Not supported: use the Spacelift UI or `spacectl stack cancel` / `stop` |
+| Confirm, replan, or discard an `Unconfirmed` tracked run | Right-click the run in Run history, or use the buttons in **ⓘ Details** / **Overview** > **Confirm**, **Replan**, or **Discard** |
+| Promote a `Finished` proposed run to a tracked deployment | Right-click the run in Run history, or use **ⓘ Details** / **Overview** > **Promote** |
+| Approve or reject a run waiting on an Approval policy | Right-click the run in Run history, or use **ⓘ Details** / **Overview** > **Approve** or **Reject** |
+| Repeat a failed run | Right-click the run in Run history, or use **ⓘ Details** / **Overview** > **Retry** |
+| Cancel or stop a run in progress | Not supported: use the Spacelift UI or `spacectl stack cancel` / `stop` |
 
 ### Trigger button (first run)
 
@@ -290,11 +295,35 @@ A stack with only proposed or drift runs still counts as never deployed.
 
 When you press it, a dialog names the stack. If the stack has autodeploy, it warns that the run **will apply immediately**; otherwise it says the run waits for a person to confirm. After the run starts, the app refreshes the stack and opens Run history, where the new run appears.
 
+### Confirm, Replan, and Discard
+
+Acts on an **Unconfirmed** tracked run — for example when `autodeploy` is off or when a plan policy emitted a `warn` rule that paused the deployment for human confirmation.
+
+- Available in the Run history right-click menu, the **ⓘ** run details popover, and the **Overview** latest-run card when actions are enabled and you have write permission on the stack.
+- **Confirm** (`spacectl stack confirm --run <id>`) starts applying the planned changes immediately. If the run also still needs an Approval policy sign-off (`Approval: needed`), the confirmation dialog notes that Spacelift will reject `confirm` until the required approvals are met.
+- **Replan** (`spacectl stack replan --run <id>`) runs a fresh plan on that unconfirmed run without applying anything.
+- **Discard** (`spacectl stack discard --run <id>`) ends the unconfirmed run without applying changes.
+
+### Promote proposed run
+
+Promotes a **Finished** proposed (preview) run into a tracked deployment (`spacectl stack promote --run <id>`).
+
+- Available for proposed runs (`Proposed`, not `Drift`) whose state is **Finished**, when you have write permission.
+- The confirmation dialog warns whether **autodeploy** is on (the promoted run will apply once its plan succeeds) or off (it will wait at **Unconfirmed** after planning).
+
+### Approve and Reject (approval policies)
+
+Submits your review decision on a run gated by a Spacelift **Approval policy** (`spacectl stack approve` / `spacectl stack reject`).
+
+- Available for non-terminal runs in **Pending review** or flagged as needing approval (`Approval: needed`), including queued runs, proposed runs under review, and unconfirmed runs that also require policy sign-off.
+- Not gated on stack write permission: Spacelift allows read-only reviewers to approve or reject runs when permitted by the attached Approval policy.
+- Both confirmation alerts include an **Optional review note** field (passed via `--note` when non-empty) for policies that inspect review comments.
+
 ### Retry failed run
 
 Repeats a failed run (`spacectl stack retry`) at its original commit.
 
-- Right-click a **Failed** run in Run history. The item does not appear for other states, or with actions off.
+- Available in Run history (right-click or **ⓘ** popover) and on the **Overview** card when a **Failed** run is shown and you have write permission.
 - A dialog names the stack and the run ID.
 - It differs from Trigger: Retry repeats that run, and Trigger starts a new run at the current branch head.
 
@@ -361,7 +390,13 @@ Preview is the default because it cannot change infrastructure. The line under t
 
 **Start the first run of a new stack.** Settings > Enable actions. Open the stack > **Trigger** > confirm. Read the dialog: if autodeploy is on, it applies at once.
 
-**Re-run a failed deployment.** Enable actions. Run history > right-click the failed run > **Retry failed run** > confirm.
+**Confirm or discard a run paused by a plan warning (or autodeploy off).** Enable actions. Inspect the resource diff in **Run history** (or **Logs**), then click **Confirm**, **Replan**, or **Discard** in the **Overview** card, the **ⓘ** details popover, or the run's right-click menu.
+
+**Approve or reject a run gated by an Approval policy.** Enable actions. Right-click the run in **Run history** (or use the buttons in **ⓘ** / **Overview**) > **Approve** or **Reject**, optionally enter a review note, and confirm.
+
+**Promote a finished preview to a deployment.** Enable actions. In **Run history**, filter **Proposed** (or **All**), right-click the **Finished** proposed run (or open **ⓘ**) > **Promote**, and confirm.
+
+**Re-run a failed deployment.** Enable actions. Run history > right-click the failed run (or use **ⓘ** / **Overview**) > **Retry** > confirm.
 
 **Redeploy a stack that has run before.** Enable actions. Sidebar > **Trigger** tab > switch to **Deploy** > search the stack name > tick only that stack > **Deploy 1 stack…** > type `deploy 1` > Deploy.
 
@@ -390,6 +425,11 @@ Every Spacelift read is a `spacectl` command; the app never contacts Spacelift d
 | Environment | `stack environment list` | Environment and Everything |
 | Trigger and Deploy | `stack deploy` | After you confirm |
 | Preview | `stack preview` | After you confirm |
+| Confirm unconfirmed run | `stack confirm --run <id>` | After you confirm |
+| Replan unconfirmed run | `stack replan --run <id>` | After you confirm |
+| Discard unconfirmed run | `stack discard --run <id>` | After you confirm |
+| Promote proposed run | `stack promote --run <id>` | After you confirm |
+| Approve or reject run | `stack approve --run <id> [--note <text>]` / `stack reject --run <id> [--note <text>]` | After you confirm |
 | Retry failed run | `stack retry --run <id>` | After you confirm |
 
 Notes:
@@ -447,18 +487,18 @@ defaults delete io.github.luispcoutinho.spacectl-ui
 | "Auth failed · Log in" in the top-right bar, or errors mentioning authentication | Click **Auth failed · Log in** in the toolbar (or open Settings with ⌘, and click **Log in with Browser**) to sign in via your browser. |
 | Search shows nothing | Type at least 2 characters. Only the first 200 matches come back; narrow the search. |
 | macOS refuses to open the app | Clear the quarantine flag once (see the README). |
-| No Trigger tab, header button or Retry item | Actions are off. Enable them in Settings (⌘,). |
+| No Trigger tab, header button, or run actions | Actions are off. Enable them in Settings (⌘,). |
 | Header Trigger button greyed out | The stack already has a tracked run, you lack permission, or runs are still loading. Hover over it for the reason. |
 | A stack is missing from the Trigger tab | With **Deploy**, a stack that has never run is hidden (use its own Trigger button, or switch to Preview). Otherwise it is outside the first 200 results. |
 | A row in the Trigger tab is disabled | You lack write permission on that stack. |
 | Proposed or drift runs are missing | Only the latest 10 of each kind are fetched. Use the filter, or look in Spacelift for older ones. |
 | The "Latest tracked run" is older than the newest run | Correct: newer runs are proposed or drift runs, not deployments. Filter Run history to see them. |
 | "Action failed" alert | The text is the error from `spacectl`: permissions, a locked or disabled stack, or a policy rejection. |
-| A triggered run did not apply | The stack has autodeploy off. The run is waiting at Unconfirmed; confirm it in Spacelift. |
+| A triggered run did not apply | Autodeploy is off, or a plan policy produced a warning. The run is waiting at Unconfirmed — confirm, replan, or discard it from Run history or Overview (with actions enabled), or in Spacelift. |
 | A batch row says "A run was started but its ID could not be read" | The command succeeded but its output did not contain a run ID. Open the stack and check its runs before triggering again. |
 | Logs are empty | The run may not have produced output yet (queued), or the chosen phase has none. Pick **All phases**. |
 
-**Is anything I do here dangerous?** Reading is not, and a Preview only plans. A Deploy can apply infrastructure changes when autodeploy is on, so actions are off by default, every action asks for confirmation, and a batch Deploy lists every autodeploy stack by name and needs a typed phrase.
+**Is anything I do here dangerous?** Reading is not, and a Preview or Replan only plans. Confirming an unconfirmed run applies its planned changes immediately, and a Deploy or Promote can apply infrastructure changes when autodeploy is on — so actions are off by default, every action asks for confirmation, and a batch Deploy lists every autodeploy stack by name and needs a typed phrase.
 
 **Does the app change anything when it is closed?** No. Runs already started continue in Spacelift, and nothing new is started.
 
