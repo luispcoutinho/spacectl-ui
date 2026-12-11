@@ -238,10 +238,29 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { model.triggerSheet }, set: { model.triggerSheet = $0 })) {
             TriggerConfirmSheet(model: model)
         }
-        .alert(pendingTitle, isPresented: Binding(get: { model.pendingAction != nil },
-                                                  set: { if !$0 { model.pendingAction = nil } })) {
-            Button("Cancel", role: .cancel) {}
-            Button(pendingButton) { model.confirmPending() }
+        .alert(pendingTitle, isPresented: Binding(
+            get: { model.pendingAction != nil && model.pendingAction?.acceptsNote == false },
+            set: { if !$0 { model.cancelPending() } }
+        )) {
+            Button("Cancel", role: .cancel) { model.cancelPending() }
+            Button(pendingButton, role: model.pendingAction?.isDestructive == true ? .destructive : nil) {
+                model.confirmPending()
+            }
+        } message: {
+            Text(pendingMessage)
+        }
+        .alert(pendingTitle, isPresented: Binding(
+            get: { model.pendingAction?.acceptsNote == true },
+            set: { if !$0 { model.cancelPending() } }
+        )) {
+            TextField("Optional review note", text: Binding(
+                get: { model.reviewNote },
+                set: { model.reviewNote = $0 }
+            ))
+            Button("Cancel", role: .cancel) { model.cancelPending() }
+            Button(pendingButton, role: model.pendingAction?.isDestructive == true ? .destructive : nil) {
+                model.confirmPending()
+            }
         } message: {
             Text(pendingMessage)
         }
@@ -257,13 +276,28 @@ struct ContentView: View {
         switch model.pendingAction {
         case .trigger: return "Trigger this stack?"
         case .retry: return "Retry this failed run?"
+        case .confirm: return "Confirm and apply this run?"
+        case .replan: return "Replan this run?"
+        case .discard: return "Discard this run?"
+        case .promote: return "Promote this proposed run?"
+        case .approve: return "Approve this run?"
+        case .reject: return "Reject this run?"
         case nil: return ""
         }
     }
 
     private var pendingButton: String {
-        if case .retry = model.pendingAction { return "Retry" }
-        return "Trigger"
+        switch model.pendingAction {
+        case .trigger: return "Trigger"
+        case .retry: return "Retry"
+        case .confirm: return "Confirm"
+        case .replan: return "Replan"
+        case .discard: return "Discard"
+        case .promote: return "Promote"
+        case .approve: return "Approve"
+        case .reject: return "Reject"
+        case nil: return ""
+        }
     }
 
     private var pendingMessage: String {
@@ -273,6 +307,22 @@ struct ContentView: View {
                 + (autodeploy ? "\n\nAutodeploy is on, so the run will apply immediately." : "\nThe run waits for a person to confirm it.")
         case .retry(let id, let runID):
             return "\(id)\n\nRetries run \(runID) (spacectl stack retry)."
+        case .confirm(let id, let runID, let needsApproval):
+            return "\(id)\n\nConfirms unconfirmed run \(runID) (spacectl stack confirm) and starts applying its planned changes immediately."
+                + (needsApproval ? "\n\nNote: Spacelift still marks this run as needing approval, so confirming will fail until required approvals are met." : "")
+        case .replan(let id, let runID):
+            return "\(id)\n\nReplans unconfirmed run \(runID) (spacectl stack replan). Nothing is applied."
+        case .discard(let id, let runID):
+            return "\(id)\n\nDiscards unconfirmed run \(runID) (spacectl stack discard) without applying any changes."
+        case .promote(let id, let runID, let autodeploy):
+            return "\(id)\n\nPromotes proposed run \(runID) to a tracked run (spacectl stack promote)."
+                + (autodeploy
+                   ? "\n\nAutodeploy is on, so the promoted run will apply once its plan succeeds."
+                   : "\n\nAutodeploy is off, so the promoted run will wait at Unconfirmed after planning.")
+        case .approve(let id, let runID):
+            return "\(id)\n\nAdds your approval to run \(runID) (spacectl stack approve). You can include an optional review note below."
+        case .reject(let id, let runID):
+            return "\(id)\n\nAdds your rejection to run \(runID) (spacectl stack reject), blocking it under the approval policy. You can include an optional review note below."
         case nil:
             return ""
         }
@@ -1037,19 +1087,155 @@ struct OverviewSections: View {
 // MARK: - Latest run
 
 struct RunInfoGrid: View {
+    var model: StacksViewModel
     let run: Run
 
     var body: some View {
-        InfoGrid(rows: [
-            ("Run", run.id),
-            ("Type", run.kind.rawValue),
-            ("State", run.state + (run.isMostRecent == true ? " (most recent)" : "")),
-            ("Triggered", "\(run.triggeredBy ?? "-") at \(formatTimestamp(run.createdAt))"),
-            ("Title", run.title ?? "-"),
-            ("Commit", [run.commit?.hash.map { String($0.prefix(8)) }, run.commit?.authorName]
-                .compactMap { $0 }.joined(separator: " by ")),
-            ("Approval", run.needsApproval == true ? "needed" : "not needed"),
-        ])
+        VStack(alignment: .leading, spacing: 12) {
+            InfoGrid(rows: [
+                ("Run", run.id),
+                ("Type", run.kind.rawValue),
+                ("State", run.state + (run.isMostRecent == true ? " (most recent)" : "")),
+                ("Triggered", "\(run.triggeredBy ?? "-") at \(formatTimestamp(run.createdAt))"),
+                ("Title", run.title ?? "-"),
+                ("Commit", [run.commit?.hash.map { String($0.prefix(8)) }, run.commit?.authorName]
+                    .compactMap { $0 }.joined(separator: " by ")),
+                ("Approval", run.needsApproval == true ? "needed" : "not needed"),
+            ])
+            if model.actionsEnabled && run.hasAvailableActions {
+                Divider().overlay(Theme.border)
+                RunActionsBar(model: model, run: run)
+            }
+        }
+    }
+}
+
+/// Inline action buttons shared by the Overview latest-run card and the Run history details popover.
+struct RunActionsBar: View {
+    var model: StacksViewModel
+    let run: Run
+
+    private var writeHelp: String {
+        model.canWriteStack ? "" : "You do not have write permission on this stack."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if run.canReview {
+                    Button { model.requestApprove(run) } label: {
+                        Label("Approve", systemImage: "checkmark.seal")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.actionBusy)
+                    .help("Approve this run (spacectl stack approve)")
+
+                    Button(role: .destructive) { model.requestReject(run) } label: {
+                        Label("Reject", systemImage: "xmark.seal")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.actionBusy)
+                    .help("Reject this run (spacectl stack reject)")
+                }
+
+                if run.canReview && (run.canConfirmOrDiscard || run.canPromote || run.canRetry) {
+                    Divider().frame(height: 16).overlay(Theme.border)
+                }
+
+                if run.canConfirmOrDiscard {
+                    if run.canReview {
+                        Button { model.requestConfirm(run) } label: {
+                            Label("Confirm", systemImage: "play.fill")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.actionBusy || !model.canWriteStack)
+                        .help(model.canWriteStack ? "Confirm and apply planned changes (spacectl stack confirm)" : writeHelp)
+                    } else {
+                        Button { model.requestConfirm(run) } label: {
+                            Label("Confirm", systemImage: "play.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.actionBusy || !model.canWriteStack)
+                        .help(model.canWriteStack ? "Confirm and apply planned changes (spacectl stack confirm)" : writeHelp)
+                    }
+
+                    Button { model.requestReplan(run) } label: {
+                        Label("Replan", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.actionBusy || !model.canWriteStack)
+                    .help(model.canWriteStack ? "Replan this unconfirmed run (spacectl stack replan)" : writeHelp)
+
+                    Button(role: .destructive) { model.requestDiscard(run) } label: {
+                        Label("Discard", systemImage: "xmark.circle")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.actionBusy || !model.canWriteStack)
+                    .help(model.canWriteStack ? "Discard this unconfirmed run (spacectl stack discard)" : writeHelp)
+                }
+
+                if run.canPromote {
+                    Button { model.requestPromote(run) } label: {
+                        Label("Promote", systemImage: "arrow.up.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.actionBusy || !model.canWriteStack)
+                    .help(model.canWriteStack ? "Promote proposed run to a tracked run (spacectl stack promote)" : writeHelp)
+                }
+
+                if run.canRetry {
+                    Button { model.requestRetry(run) } label: {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.actionBusy || !model.canWriteStack)
+                    .help(model.canWriteStack ? "Retry this failed run (spacectl stack retry)" : writeHelp)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .controlSize(.small)
+
+            if !model.canWriteStack && (run.canConfirmOrDiscard || run.canPromote || run.canRetry) {
+                Text("Read-only access on this stack — write actions are disabled.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+    }
+}
+
+/// Right-click menu items for a single run in Run history.
+struct RunContextMenuActions: View {
+    var model: StacksViewModel
+    let run: Run
+
+    var body: some View {
+        if run.canReview {
+            Button("Approve run") { model.requestApprove(run) }
+                .disabled(model.actionBusy)
+            Button("Reject run", role: .destructive) { model.requestReject(run) }
+                .disabled(model.actionBusy)
+        }
+        if run.canReview && (run.canConfirmOrDiscard || run.canPromote || run.canRetry) {
+            Divider()
+        }
+        if run.canConfirmOrDiscard {
+            Button("Confirm run") { model.requestConfirm(run) }
+                .disabled(model.actionBusy || !model.canWriteStack)
+            Button("Replan run") { model.requestReplan(run) }
+                .disabled(model.actionBusy || !model.canWriteStack)
+            Button("Discard run", role: .destructive) { model.requestDiscard(run) }
+                .disabled(model.actionBusy || !model.canWriteStack)
+        }
+        if run.canPromote {
+            Button("Promote proposed run") { model.requestPromote(run) }
+                .disabled(model.actionBusy || !model.canWriteStack)
+        }
+        if run.canRetry {
+            Button("Retry failed run") { model.requestRetry(run) }
+                .disabled(model.actionBusy || !model.canWriteStack)
+        }
     }
 }
 
@@ -1059,7 +1245,9 @@ struct LatestRunSection: View {
     var body: some View {
         LoadView(state: model.runs) { runs in
             if let r = model.latestRun {
-                GroupBox(r.kind == .tracked ? "Latest tracked run" : "Latest run") { RunInfoGrid(run: r) }
+                GroupBox(r.kind == .tracked ? "Latest tracked run" : "Latest run") {
+                    RunInfoGrid(model: model, run: r)
+                }
             } else {
                 NoRunsView(model: model)
             }
@@ -1220,7 +1408,7 @@ struct HistorySection: View {
                     get: { model.detailsRunID == run.id },
                     set: { if !$0 && model.detailsRunID == run.id { model.detailsRunID = nil } }
                 ), arrowEdge: .trailing) {
-                    RunInfoGrid(run: run).padding(16).frame(width: 460)
+                    RunInfoGrid(model: model, run: run).padding(16).frame(width: 480)
                 }
             }.width(28)
             TableColumn("Run") { Text($0.id).textSelection(.enabled) }.width(min: 200, ideal: 240)
@@ -1240,9 +1428,9 @@ struct HistorySection: View {
                 Button("Follow live") { model.openLogs(id, live: true) }
                     .disabled(!(runs.first { $0.id == id }?.isInProgress ?? false))
                 Button("Copy run link") { model.copyRunLink(id) }
-                if model.actionsEnabled, let run = runs.first(where: { $0.id == id }), run.state == "FAILED" {
+                if model.actionsEnabled, let run = runs.first(where: { $0.id == id }), run.hasAvailableActions {
                     Divider()
-                    Button("Retry failed run") { model.requestRetry(run) }
+                    RunContextMenuActions(model: model, run: run)
                 }
             }
         } primaryAction: { ids in

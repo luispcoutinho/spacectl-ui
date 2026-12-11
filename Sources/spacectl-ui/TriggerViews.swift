@@ -488,7 +488,7 @@ struct SettingsOverlay: View {
         GroupBox("Actions") {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Enable actions", isOn: $model.actionsEnabled)
-                Text("Off by default, so the app stays read-only. When on, you can Trigger a stack's first run, Retry a failed run, and Trigger several stacks from the Trigger tab. Every action asks for confirmation, and runs started here use your Spacelift permissions.")
+                Text("Off by default, so the app stays read-only. When on, you can Trigger a stack's first run, Confirm, Replan, Discard, Promote, Retry, Approve, or Reject runs, and Preview or Deploy stacks from the Trigger tab. Every action asks for confirmation and uses your Spacelift permissions.")
                     .font(.caption)
                     .foregroundStyle(Theme.muted)
             }

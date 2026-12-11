@@ -38,7 +38,7 @@ Data for each tab loads on demand and is cached per stack until you press **Refr
 - **Run history**: resizable vertical split view with runs on top (`10` tracked + `10` proposed/drift runs fetched in parallel) and the selected run's resource **Changes** (`Change`, `Resource`, `Previous address` for moved resources, cached per run) below.
   - **Auto-refresh (30s)**: refreshes the run list in place every 30 seconds (updating changed runs' resource changes and the stack header state without losing selection or closing popovers), with an **Auto-refresh (30s)** switch and last-updated timestamp to enable or disable it at any time.
   - Filter by **All | Tracked | Proposed | Drift** when non-tracked runs exist.
-  - Inspect full run metadata via the `ⓘ` row button, right-click > **Details**, or `⌘I`.
+  - Inspect full run metadata (and run actions, when enabled) via the `ⓘ` row button, right-click > **Details**, or `⌘I`.
   - Double-click (or right-click > **Open logs**) to jump to that run's logs, right-click > **Follow live** for in-progress runs, or right-click > **Copy run link**.
 - **Logs**: recorded run output with **Run** and **Phase** (`All phases`, `QUEUED`, `PREPARING`, `INITIALIZING`, `PLANNING`, `APPLYING`, `FINISHED`) pickers. Phase banners are rendered as colored headings with timestamps and terminal ANSI codes stripped. Includes **Auto-scroll**, incremental search (`⌘F`), **Copy run link**, and **Download logs** (`<stackID>-<runID>[-<phase>].log`).
 - **Live logs**: streams an active run in real time with `spacectl stack logs --tail` (a live stream, not polling), with **Stop** / **Follow again**, colored phase headings, `⌘F` search, **Copy run link**, and **Download logs**.
@@ -55,7 +55,11 @@ Data for each tab loads on demand and is cached per stack until you press **Refr
 Turn on **Settings (`⌘,`) > Enable actions** to unlock write operations. Actions run `spacectl` as you, use your Spacelift permissions, and always ask for confirmation first. Runs are **never** auto-confirmed or force-applied (`--auto-confirm` and `--force-apply` are never passed).
 
 - **Trigger first run** (stack header and empty-state view): starts the first tracked run (`spacectl stack deploy` at the branch head) on a stack that has never had a tracked deployment. Disabled if the stack has already deployed or if you lack write permission; warns when **autodeploy** is on.
-- **Retry failed run**: right-click a `Failed` run in Run history (`spacectl stack retry`) to repeat that run at its original commit.
+- **Per-run actions** (right-click a run in **Run history**, or use the action buttons in the `ⓘ` details popover and **Overview** latest-run card):
+  - **Confirm**, **Replan**, **Discard** (`spacectl stack confirm|replan|discard`): handle `Unconfirmed` tracked runs (such as stacks with autodeploy off or runs paused by a plan policy `warn`) without opening the Spacelift web UI. Confirm warns explicitly that planned changes will be applied immediately.
+  - **Promote** (`spacectl stack promote`): turns a `Finished` proposed (preview) run into a tracked deployment, noting whether autodeploy is on or off.
+  - **Approve** and **Reject** (`spacectl stack approve|reject [--note ...]`): sign off on or block runs waiting on a Spacelift **Approval policy** (`Pending review` or `needsApproval`), with an optional review note and support for read-only reviewers.
+  - **Retry** (`spacectl stack retry`): repeats a `Failed` run at its original commit.
 - **Batch Trigger tab** (sidebar): search stacks, tick targets (or use **Select all N** / **None**), and choose between:
   - **Preview** (default, `spacectl stack preview`): starts plan-only proposed runs across any matching stack, including stacks that have never run. Nothing is applied.
   - **Deploy** (`spacectl stack deploy`): starts tracked runs on stacks that have run before. Rows display indicators for **⚡ autodeploy** (applies immediately), **⌛ blocking run** (queues behind an active run), and **🔒 read-only** (cannot be selected). Confirmation lists autodeploy and blocked stacks by name and requires typing `deploy <count>` or `deploy <search>`.

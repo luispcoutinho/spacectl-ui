@@ -1,9 +1,29 @@
 import Foundation
 
-/// A single-stack action waiting for the user's confirmation.
+/// A single-stack or single-run action waiting for the user's confirmation.
 enum PendingAction: Equatable {
     case trigger(stackID: String, autodeploy: Bool)
     case retry(stackID: String, runID: String)
+    case confirm(stackID: String, runID: String, needsApproval: Bool)
+    case replan(stackID: String, runID: String)
+    case discard(stackID: String, runID: String)
+    case promote(stackID: String, runID: String, autodeploy: Bool)
+    case approve(stackID: String, runID: String)
+    case reject(stackID: String, runID: String)
+
+    var acceptsNote: Bool {
+        switch self {
+        case .approve, .reject: return true
+        default: return false
+        }
+    }
+
+    var isDestructive: Bool {
+        switch self {
+        case .discard, .reject: return true
+        default: return false
+        }
+    }
 }
 
 /// What the Trigger tab starts on every selected stack.
@@ -33,39 +53,97 @@ extension StacksViewModel {
     /// Runs in flight at once. Waiting for each run to settle is what keeps the runners from being flooded.
     static let maxInFlight = 3
 
-    // MARK: Single stack
+    // MARK: Single stack & per-run actions
+
+    var canWriteStack: Bool { stack.value?.canWrite != false }
 
     /// Never deployed: no tracked run yet. Only then is the header button enabled.
     var canTriggerFirstRun: Bool {
-        guard actionsEnabled, !actionBusy, let runs = runs.value, stack.value?.canWrite != false else { return false }
+        guard actionsEnabled, !actionBusy, let runs = runs.value, canWriteStack else { return false }
         return !runs.contains { $0.kind == .tracked }
     }
 
     var triggerButtonHelp: String {
         if runs.value == nil { return "Loading runs…" }
-        if stack.value?.canWrite == false { return "You do not have permission to run this stack." }
+        if !canWriteStack { return "You do not have permission to run this stack." }
         if canTriggerFirstRun { return "Start the first run (spacectl stack deploy)" }
         return "This stack already has runs. Use the Trigger tab in the sidebar to start another."
     }
 
     func requestTrigger() {
         guard canTriggerFirstRun, let s = stack.value else { return }
+        detailsRunID = nil
+        reviewNote = ""
         pendingAction = .trigger(stackID: s.id, autodeploy: s.autodeploy == true)
     }
 
     func requestRetry(_ run: Run) {
-        guard actionsEnabled, !actionBusy, run.state == "FAILED", let id = selectedID else { return }
+        guard actionsEnabled, !actionBusy, canWriteStack, run.canRetry, let id = selectedID else { return }
+        detailsRunID = nil
+        reviewNote = ""
         pendingAction = .retry(stackID: id, runID: run.id)
+    }
+
+    func requestConfirm(_ run: Run) {
+        guard actionsEnabled, !actionBusy, canWriteStack, run.canConfirmOrDiscard, let id = selectedID else { return }
+        detailsRunID = nil
+        reviewNote = ""
+        pendingAction = .confirm(stackID: id, runID: run.id, needsApproval: run.needsApproval == true)
+    }
+
+    func requestReplan(_ run: Run) {
+        guard actionsEnabled, !actionBusy, canWriteStack, run.canConfirmOrDiscard, let id = selectedID else { return }
+        detailsRunID = nil
+        reviewNote = ""
+        pendingAction = .replan(stackID: id, runID: run.id)
+    }
+
+    func requestDiscard(_ run: Run) {
+        guard actionsEnabled, !actionBusy, canWriteStack, run.canConfirmOrDiscard, let id = selectedID else { return }
+        detailsRunID = nil
+        reviewNote = ""
+        pendingAction = .discard(stackID: id, runID: run.id)
+    }
+
+    func requestPromote(_ run: Run) {
+        guard actionsEnabled, !actionBusy, canWriteStack, run.canPromote, let id = selectedID else { return }
+        detailsRunID = nil
+        reviewNote = ""
+        let autodeploy = (stack.value ?? stacks.first { $0.id == id })?.autodeploy == true
+        pendingAction = .promote(stackID: id, runID: run.id, autodeploy: autodeploy)
+    }
+
+    /// Approval-policy reviews do not gate on `canWrite`: Spacelift lets read-only reviewers approve or reject runs.
+    func requestApprove(_ run: Run) {
+        guard actionsEnabled, !actionBusy, run.canReview, let id = selectedID else { return }
+        detailsRunID = nil
+        reviewNote = ""
+        pendingAction = .approve(stackID: id, runID: run.id)
+    }
+
+    func requestReject(_ run: Run) {
+        guard actionsEnabled, !actionBusy, run.canReview, let id = selectedID else { return }
+        detailsRunID = nil
+        reviewNote = ""
+        pendingAction = .reject(stackID: id, runID: run.id)
+    }
+
+    func cancelPending() {
+        pendingAction = nil
+        reviewNote = ""
     }
 
     func confirmPending() {
         guard let action = pendingAction else { return }
+        let note = reviewNote
         pendingAction = nil
+        reviewNote = ""
         actionBusy = true
         Task {
             defer { actionBusy = false }
             do {
                 let stackID: String
+                var pinnedRunID: String?
                 switch action {
                 case .trigger(let id, _):
                     stackID = id
@@ -73,8 +151,35 @@ extension StacksViewModel {
                 case .retry(let id, let runID):
                     stackID = id
                     try await Spacectl.retry(stackID: id, runID: runID)
+                case .confirm(let id, let runID, _):
+                    stackID = id; pinnedRunID = runID
+                    try await Spacectl.confirm(stackID: id, runID: runID)
+                case .replan(let id, let runID):
+                    stackID = id; pinnedRunID = runID
+                    try await Spacectl.replan(stackID: id, runID: runID)
+                case .discard(let id, let runID):
+                    stackID = id; pinnedRunID = runID
+                    try await Spacectl.discard(stackID: id, runID: runID)
+                case .promote(let id, let runID, _):
+                    stackID = id
+                    try await Spacectl.promote(stackID: id, runID: runID)
+                case .approve(let id, let runID):
+                    stackID = id; pinnedRunID = runID
+                    try await Spacectl.approve(stackID: id, runID: runID, note: note)
+                case .reject(let id, let runID):
+                    stackID = id; pinnedRunID = runID
+                    try await Spacectl.reject(stackID: id, runID: runID, note: note)
                 }
-                if selectedID == stackID { refresh(); tab = .history }
+                if selectedID == stackID {
+                    if let pinnedRunID,
+                       let target = runs.value?.first(where: { $0.id == pinnedRunID }),
+                       !runFilter.includes(target) {
+                        runFilter = .all
+                    }
+                    refresh()
+                    if let pinnedRunID { logRunID = pinnedRunID }
+                    if tab != .everything { tab = .history }
+                }
             } catch {
                 actionError = error.localizedDescription
                 inspectErrorForAuth(error)
